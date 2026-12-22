@@ -1,0 +1,11 @@
+# Local configuration exports and review results
+*.conf
+*.cfg
+*.xml
+*.csv
+!sample.csv
+*.log
+*.zip
+firewall-review*.json
+.env*
+node_modules/

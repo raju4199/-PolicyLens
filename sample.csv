@@ -1,0 +1,10 @@
+id,name,source,destination,protocol,port,action,enabled,logging
+101,Public web,any,10.20.1.5,tcp,443,allow,yes,yes
+102,Remote desktop,any,10.20.2.0/24,tcp,3389,allow,yes,no
+103,Block guest RDP,10.30.0.0/16,10.20.2.4,tcp,3389,deny,yes,yes
+104,Office DNS,10.10.0.0/16,10.20.0.2,udp,53,allow,yes,yes
+105,Backup network,10.40.0.0/24,10.20.0.0/16,any,any,allow,yes,yes
+106,Web copy,any,10.20.1.5,tcp,443,allow,yes,yes
+107,Legacy mail,any,10.20.0.6,tcp,25,allow,no,no
+108,Temporary access,any,any,any,any,allow,yes,no
+109,Default block,any,any,any,any,deny,yes,yes
