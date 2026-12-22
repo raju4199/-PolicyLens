@@ -44,6 +44,20 @@ Open **Temporary access** (record 8). It allows all remaining traffic. Because t
 
 For your own review, remove secrets from the export, then choose **New audit → Import rules → Analyze rules**. Check for skipped records before relying on the results. **Save audit** stores the report on your portal.
 
+## Review compliance evidence
+
+Open **Compliance → Frameworks** and select the frameworks you need. In the sample, **NIST AU-2** fails because records 2 and 8 have logging disabled. Select **Download CSV** to export the evidence.
+
+![Frameworks showing the failed logging check and affected records 2 and 8](docs/frameworks.png)
+
+For a versioned checklist, open **Compliance → Evidence → Benchmark library**. The [benchmark guide](USER_GUIDE.md#device-benchmarks) lists supported editions and explains which checks require manual review. Results cover only the checks shown.
+
+## Manage users
+
+As an administrator, open **Operations → Administration**. Enter a username, choose a [role](DEPLOY.md#accounts-and-permissions) and select **Create account**. Save the generated password immediately. You can also set the review interval for new requests.
+
+![Administration showing account creation, user roles and a 90-day review interval](docs/administration.png)
+
 ## Reset a password
 
 For Docker, run this in the project folder while the portal is running. Replace `admin` with the exact username if needed.
