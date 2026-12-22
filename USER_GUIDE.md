@@ -118,7 +118,8 @@ Open **Compliance → Benchmark library** after analyzing an export. Choose a so
 
 | Source | Available choices | How results are produced |
 | --- | --- | --- |
-| PolicyLens | Local checks for supported versions and selected CIS references where mapped | Existing device observations are evaluated automatically |
+| PolicyLens | Local checks for supported versions | Existing device observations are evaluated automatically |
+| CIS · selected checks | Benchmark name and mapped edition for the detected OS | Selected local evidence only |
 | [NIST SP 800-53](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json) | Revision 5.2.0, 20 families including active enhancements | Manual review with selected related local observations |
 | DISA [Cisco ASA](https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_Cisco_ASA_Y26M07_STIG.zip) and [Palo Alto](https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_PAN_Y26M07_STIG.zip) | July 2026 STIG packages, four ASA and three PAN inventories filtered by export vendor | Manual review. Verify release and platform applicability against the publisher's full text |
 | [CIS](https://www.cisecurity.org/cis-benchmarks) | Official vendor download pages | Use an authorized standalone XCCDF file or mapped PolicyLens JSON. PDF and ZIP files cannot be loaded directly |
@@ -148,6 +149,8 @@ Definitions contain control IDs, titles and local mappings. Save the audit separ
 For an authorized [CIS benchmark](https://www.cisecurity.org/cis-benchmarks), import a standalone [XCCDF](https://csrc.nist.gov/pubs/ir/7275/r4/upd1/final) 1.1 or 1.2 Benchmark with title, version and titled Rule entries. This inventories every Rule, including unselected rules. Review profile scope, OS applicability and benchmarks manually before accepting the target. No external references, OVAL checks, tailoring, scoring or scripts execute. Use the mapping template to associate equivalent local checks after verifying their criteria. Importing replaces the current checklist. Save prior work first. Limits are 20 MB and 5,000 controls. Protect exports and share benchmark content only as permitted.
 
 ### Selected CIS references
+
+Choose **CIS · selected checks** to see the exact edition used by the mappings. For example, FortiOS 7.4.3 is the firmware, v1.0.1 is the mapped FortiGate benchmark edition and local v2 is the separate PolicyLens baseline revision. The publisher may offer newer editions.
 
 Only six local checks have built-in CIS evidence links. A result describes the local criterion. Neither the count nor a fully reviewed checklist establishes certification or complete coverage of an official benchmark.
 

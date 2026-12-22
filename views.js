@@ -311,6 +311,23 @@ $('#exportMapping').onclick=()=>{
 function catalogTarget(data){
   return data.device||{vendor:data.format,baseline:'Manual review',version:'Unknown',family:null,controls:[]}
 }
+// Use the edition recorded with each control, including when reopening older audits.
+function cisEditions(d,url){
+  const editions=new Map()
+  for(const [label,id,key] of d.references||[]){
+    const match=/^(CIS .+) (v\d+\.\d+\.\d+) (L[12])$/.exec(label)
+    const check=d.controls.find(c=>c.id===key)
+    if(!match||!check)continue
+    const [,name,version,level]=match
+    const edition=name+' '+version
+    if(!editions.has(edition)){
+      const title=name==='CIS Cisco ASA 9.x'?name+' Firewall Benchmark':name+' Benchmark'
+      editions.set(edition,{title,version,url,controls:[]})
+    }
+    editions.get(edition).controls.push({id:level+' '+id,title:check.title,checks:[key]})
+  }
+  return [...editions.values()]
+}
 function catalogOptions(d){
   const cis={FortiGate:'fortinet','Cisco ASA':'cisco','PAN-OS':'palo_alto_networks'}
   const url=Object.hasOwn(cis,d.vendor)?'https://www.cisecurity.org/benchmark/'+cis[d.vendor]:'https://www.cisecurity.org/cis-benchmarks'
@@ -320,11 +337,10 @@ function catalogOptions(d){
   if(mine.length)groups.set('My checklists',mine)
   if(d.family&&d.controls.length){
     const all=[...new Map(d.controls.map(c=>[c.id,c])).values()]
-    const local=[{title:d.baseline,version:'v2',controls:all.map(c=>({id:c.id,title:c.title,checks:[c.id]}))}]
-    const refs=d.references||[]
-    if(refs.length)local.push({title:'Selected CIS references · local evidence only',version:'v2',url,
-      controls:refs.map(([name,id,key])=>({id:name+' '+id,title:d.controls.find(c=>c.id===key).title,checks:[key]}))})
+    const local=[{title:d.baseline.replace(/ · local v2$/,''),version:'local v2',controls:all.map(c=>({id:c.id,title:c.title,checks:[c.id]}))}]
     groups.set('PolicyLens · automated',local)
+    const editions=cisEditions(d,url)
+    if(editions.length)groups.set('CIS · selected checks',editions)
   }
   const disa=publicCatalog.filter(p=>p.vendor&&p.vendor===d.vendor)
   if(disa.length)groups.set('DISA STIG · manual',disa)
@@ -343,7 +359,9 @@ function catalogOptions(d){
     else link.removeAttribute('href')
     link.textContent=p.vendor?'Download DISA source ZIP':p.entries?'View NIST source JSON':'Open CIS publisher page'
     apply.hidden=!count
-    $('#catalogInfo').textContent=p.count?p.count+' controls · Saved checklist for '+p.vendor+' '+p.family:count?count+' controls · '+(p.entries?
+    $('#catalogInfo').textContent=source.value==='CIS · selected checks'?
+      'Benchmark edition '+p.version+' · '+count+' selected checks · Device OS '+d.version+'. Partial coverage only.':
+      p.count?p.count+' controls · Saved checklist for '+p.vendor+' '+p.family:count?count+' controls · '+(p.entries?
       'Offline ID and title inventory. Check applicability and record evidence manually.':'Runs local device checks. Results cover only the listed criteria.') :
       'Choose a version on the publisher page. For an authorized XML or JSON file, use the import option below. PDF files cannot run as checks.'
   }
@@ -373,7 +391,7 @@ function catalogOptions(d){
       if(!confirm('Load '+checklistLabel(pack)+' ('+controls.length+' controls)? Verify scope. This replaces the current checklist and its reviews.'))return
       report.device={...d,checklist:pack}
       refreshBenchmark()
-      $('#packMessage').textContent='Loaded '+p.title+'. Review the results below.'
+      $('#packMessage').textContent='Loaded '+p.title+' '+p.version+'. Review the results below.'
     }catch(e){$('#packMessage').textContent=e.message}
   }
 }

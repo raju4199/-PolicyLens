@@ -82,8 +82,17 @@ async function test(){
     }
     console.log('PASS benchmark UI, XCCDF inventory and PAN-OS settings')
     await page.selectOption('#catalogSource','PolicyLens · automated')
-    await page.selectOption('#catalogChoice',{index:1})
+    assert.doesNotMatch(await page.textContent('#catalogChoice'),/CIS|local v2 .*local v2/)
+    await page.selectOption('#catalogSource','CIS · selected checks')
+    assert.match(await page.textContent('#catalogChoice'),/CIS FortiGate 7\.4\.x Benchmark · v1\.0\.1/)
+    assert.deepEqual(await page.evaluate(()=>[['Cisco ASA','9.18'],['PAN-OS','11.2'],['FortiGate','7.6']].map(([vendor,family])=>{
+      const references=benchmarkRefs(vendor,family)
+      return cisEditions({references,controls:references.map(r=>({id:r[2]}))}).map(c=>c.version)
+    })),[['v1.1.0'],['v1.2.0'],[]])
     await page.click('#catalogApply')
+    assert.equal(await page.evaluate(()=>report.device.checklist.version),'v1.0.1')
+    assert.match(await page.innerText('#packName'),/CIS FortiGate 7\.4\.x Benchmark · v1\.0\.1/)
+    assert.ok(await page.evaluate(()=>report.governance.evidence.some(c=>c.ref==='Checklist L1 2.4.4'&&c.detail.includes('v1.0.1'))))
     assert.match(await page.innerText('#packCounts'),/2 imported controls .*Pass 1 .*Fail 1/)
     await page.selectOption('#catalogSource','CIS · publisher downloads')
     assert.equal(await page.getAttribute('#catalogLink','href'),'https://www.cisecurity.org/benchmark/fortinet')
