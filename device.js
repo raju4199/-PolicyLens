@@ -40,6 +40,13 @@ function deviceBaseline(input,vendor='FortiGate',xml){
     if(stack.length!==1)continue
     if(line.startsWith('edit ')){entry=i+1;continue}
     if(line==='next'){entry=0;continue}
+    const access=stack[0]==='system interface'&&line.match(/^(set|unset|append|unselect|remove|clear) allowaccess(?:\s+(.*))?$/)
+    if(access){
+      const key='system interface/allowaccess'
+      if(!settings.has(key))settings.set(key,[])
+      settings.get(key).push({line:i+1,op:access[1],value:access[2]||'',entry})
+      continue
+    }
     const m=line.match(/^set (\S+)\s+(.+)$/)||line.match(/^unset (\S+)$/)
     if(!m)continue
     const key=stack[0]+'/'+m[1]
@@ -59,13 +66,31 @@ function deviceBaseline(input,vendor='FortiGate',xml){
   single('FG-02','Strong cryptography','system global/strong-crypto',/^(enable|disable)$/,v=>v==='enable','Enable strong-crypto')
   single('FG-03','NTP synchronization setting','system ntp/ntpsync',/^(enable|disable)$/,v=>v==='enable','Enable ntpsync')
   single('FG-04','Primary syslog setting','log syslogd setting/status',/^(enable|disable)$/,v=>v==='enable','Enable the primary syslog destination if required')
-  const interfaces=settings.get('system interface/allowaccess')||[]
-  if(!interfaces.length)record('FG-05','Explicit management protocols',unknown,'No explicit allowaccess found','Exclude HTTP and Telnet')
-  for(const x of interfaces){
-    const recognized=x.entry&&x.value.split(/\s+/).every(v=>'ping https ssh snmp http telnet fgfm radius-acct probe-response fabric ftm speed-test'.split(' ').includes(v))
-    const insecure=/\b(http|telnet)\b/i.test(x.value)
-    record('FG-05','Management protocols · interface entry at line '+x.entry,insecure?'Fail':recognized?'Pass':unknown,
-      'Line '+x.line+' · '+(insecure?'HTTP or Telnet configured':recognized?'No HTTP or Telnet in this setting':'Unsupported protocol or scope'),'Exclude HTTP and Telnet')
+  const interfaces=new Map()
+  for(const item of settings.get('system interface/allowaccess')||[]){
+    const previous=interfaces.get(item.entry)
+    const values=item.value.split(/\s+/)
+    const state=previous||{known:false,protocols:new Set()}
+    if(item.op==='set'||item.op==='unset'){
+      state.known=item.op==='set'&&!!item.value
+      state.protocols.clear()
+    }
+    if(item.op==='unselect'){
+      for(const value of values)state.protocols.delete(value)
+    }else if(item.op==='remove'||item.op==='clear'||item.op==='unset'){
+      state.known=false
+      state.protocols.clear()
+    }else{
+      for(const value of values)state.protocols.add(value)
+    }
+    interfaces.set(item.entry,{...state,line:item.line})
+  }
+  if(!interfaces.size)record('FG-05','Explicit management protocols',unknown,'No explicit allowaccess found','Exclude HTTP and Telnet')
+  for(const [entry,x] of interfaces){
+    const recognized=entry&&x.known&&x.protocols.size&&[...x.protocols].every(v=>'ping https ssh snmp http telnet fgfm radius-acct probe-response fabric ftm speed-test'.split(' ').includes(v))
+    const insecure=entry&&(x.protocols.has('http')||x.protocols.has('telnet'))
+    record('FG-05','Management protocols · interface entry at line '+entry,insecure?'Fail':recognized?'Pass':unknown,
+      'Through line '+x.line+' · '+(insecure?'HTTP or Telnet configured':recognized?'No HTTP or Telnet in this setting':'Incomplete protocol list or scope'),'Exclude HTTP and Telnet')
   }
   const communities=settings.get('system snmp community/status')||[]
   if(!communities.length)record('FG-06','SNMP community state',unknown,'No explicit community status','Disable legacy communities')

@@ -105,6 +105,13 @@ async function test(){
     await page.selectOption('#manualControl',String(await page.evaluate(()=>report.device.checklist.controls.findIndex(c=>c.id==='AC-4'))))
     assert.match(await page.innerText('#manualContext'),/Related observations only/)
     assert.equal(await page.evaluate(()=>publicCatalog.reduce((n,p)=>n+unpackChecklist(JSON.stringify({vendor:report.device.vendor,family:report.device.family,title:p.title,version:p.version,controls:p.entries.map(([id,title])=>({id,title}))}),report.device).controls.length,0)),1260)
+    await page.selectOption('#catalogChoice',{index:2})
+    await page.click('#catalogApply')
+    assert.equal(await page.evaluate(()=>document.querySelector('#catalogChoice').selectedIndex),2)
+    await page.fill('#manualNote','Reviewed with owner')
+    await page.click('#manualReview button')
+    assert.equal(await page.evaluate(()=>document.querySelector('#catalogChoice').selectedIndex),2)
+    assert.match(await page.innerText('#packName'),/Audit and Accountability/)
     for(const [filename,count] of [['cisco-asa.txt',4],['pan-os.xml',3],['clean.csv',0]]){
       await page.click('#import')
       await page.setInputFiles('dialog input',path.resolve(__dirname,filename))

@@ -210,7 +210,7 @@ function displayChecklist(){
     const review=control?.review
     const references={'AC-4':['AC-4'],'AU-2':['AU-2'],'SC-7(5)':['SC-7(5)'],'PANW-NM-000069':['PAN-03'],'CASA-ND-000690':['ASA-02','ASA-03']}
     const refs=pack.source&&Object.hasOwn(references,control?.id)?references[control.id]:[]
-    const related=report.governance.evidence.filter(c=>refs.includes(c.ref))
+    const related=(report.governance?.evidence||[]).filter(c=>refs.includes(c.ref))
     $('#manualContext').textContent=control?control.title+(related.length?' Related observations only. '+related.map(c=>c.criterion+' · '+c.detail).join(' / '):''):''
     $('#manualNote').value=review?.note||''
     $('#manualDecision').value=review?.result||'Unable to Determine'
@@ -226,7 +226,7 @@ function resetPackPreview(){
   pendingPack=null
   $('#packPreview').replaceChildren()
   $('#packLoad').disabled=$('#packRemember').disabled=true
-  $('#packStorage').textContent=checklistApi?'Add saves the checklist and mappings privately to your portal account.':'My checklists lasts until this page closes or reloads.'
+  $('#packStorage').textContent=checklistApi?'Add saves the checklist and mappings privately to your portal account.':'My checklists is available until this page closes or reloads.'
 }
 $('#packFile').onchange=async()=>{
   resetPackPreview()
@@ -349,7 +349,11 @@ function catalogOptions(d){
   const source=$('#catalogSource'),choice=$('#catalogChoice'),apply=$('#catalogApply'),link=$('#catalogLink')
   const previous=source.value
   source.replaceChildren(...Array.from(groups.keys(),key=>new Option(key,key)))
-  if(groups.has(previous))source.value=previous
+  const active=d.checklist
+  const matches=p=>active&&p.title===active.title&&p.version===active.version&&(p.release||'')===(active.release||'')
+  const activeGroup=[...groups].find(([,items])=>items.some(matches))?.[0]
+  if(activeGroup)source.value=activeGroup
+  else if(groups.has(previous))source.value=previous
   const selected=()=>groups.get(source.value)[choice.selectedIndex]
   choice.onchange=()=>{
     const p=selected(),count=p.count||p.entries?.length||p.controls?.length
@@ -370,6 +374,10 @@ function catalogOptions(d){
     choice.onchange()
   }
   source.onchange()
+  if(activeGroup){
+    choice.selectedIndex=groups.get(activeGroup).findIndex(matches)
+    choice.onchange()
+  }
   $('#catalogRemove').onclick=async()=>{
     const p=selected(),current=report
     if(!mine.includes(p)||!confirm('Remove '+checklistLabel(p)+' from My checklists? Saved audits will remain.'))return

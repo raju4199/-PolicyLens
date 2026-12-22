@@ -66,7 +66,7 @@ async function createDesk(api,user,state,home){
   }
   function useTab(id){
     if(!needReport())return
-    if(id==='device'&&!report.device){html('<p>Import a FortiGate, ASA or PAN-OS policy export with system settings to review device checks.</p>');return}
+    if(id==='device'&&!report.device?.controls?.length){html('<p>Import a FortiGate, ASA or PAN-OS policy export with system settings to review device checks.</p>');return}
     reset();openView(id)
     rail.querySelectorAll('button').forEach(b=>b.classList.toggle('active',routes[b.textContent]===id))
     document.getElementById(id).scrollIntoView({block:'nearest'})
@@ -348,7 +348,7 @@ async function createDesk(api,user,state,home){
     if(['Risk library','Exceptions','Audit profiles'].includes(name))return editProfiles(null,{'Risk library':'#riskList','Exceptions':'#exceptList'}[name])
     const version=++current
     view=name
-    if(routes[name]&&scoped()&&(name!=='Device checks'||report.device))return useTab(routes[name])
+    if(routes[name]&&scoped()&&(name!=='Device checks'||report.device?.controls?.length))return useTab(routes[name])
     const [updated,latest]=await Promise.all([api('workspace'),api('audits')])
     if(version!==current)return
     space=updated;audits=latest
