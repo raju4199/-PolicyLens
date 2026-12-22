@@ -129,6 +129,15 @@ Public inventories include control identifiers and titles. Check the full public
 python accuracy/catalog.py NIST_SP-800-53_rev5_catalog.json U_Cisco_ASA_Y26M07_STIG.zip U_PAN_Y26M07_STIG.zip
 ```
 
+### Save a checklist by name and version
+
+1. Open **Compliance → Benchmark library → Import a file from CIS or another publisher**. Choose a standalone XCCDF XML, PolicyLens JSON or OSCAL catalog JSON file.
+2. Review the title, version, optional DISA release number, target and control counts. The filename is ignored. Missing required metadata blocks import. The version identifies the publication, independently of the firewall firmware.
+3. Choose **Add to My checklists** to keep a reusable copy or **Load checklist** to use it immediately. In the portal, saved definitions are private to your account. In standalone mode they last until the page closes or reloads.
+4. In another audit with the same vendor and OS family, select **My checklists** and the desired version. Choose **Load selected checklist**. An identical name, version, release and target cannot be added twice. Removing a definition leaves saved audit results intact.
+
+Definitions contain control IDs, titles and local mappings. Save the audit separately to keep decisions and evidence. XML and OSCAL catalog controls are manual. Their target comes from the open audit, so verify scope against the original publication. OSCAL imports include nested controls as supplied, without profile selection or withdrawn-control filtering. Use only material you may store in the portal.
+
 ### Review a checklist
 
 1. Import [the FortiGate sample](accuracy/nested-fortigate.txt). Open **Compliance → Import a file from CIS or another publisher** and load [the example checklist](accuracy/device-checklist.json).

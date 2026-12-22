@@ -45,7 +45,11 @@ async function test(){
     page.on('dialog',dialog=>dialog.accept())
     await page.click('#catalogImport summary')
     await page.setInputFiles('#packFile',path.resolve(__dirname,'device-checklist.json'))
-    await page.click('#packLoad')
+    await page.waitForSelector('#packLoad:enabled')
+    assert.match(await page.innerText('#packPreview'),/Sample administrator review/)
+    await page.click('#packRemember')
+    assert.match(await page.textContent('#catalogChoice'),/Sample administrator review · 1.0/)
+    await page.click('#catalogApply')
     await page.waitForSelector('#packWork',{timeout:3000})
     assert.match(await page.innerText('#packCounts'),/Pass 1 .*Fail 1/)
     await page.selectOption('#manualDecision','Pass')
@@ -53,11 +57,21 @@ async function test(){
     await page.click('#manualReview button')
     assert.match(await page.innerText('#evidenceRows'),/Reviewed ticket DEMO/)
     assert.match(await page.innerText('#packCounts'),/Pass 2/)
-    const xml='<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2" id="sample"><title>Lab</title><version>1</version><Group id="group"><Rule id="example"><title>Review &amp; confirm</title></Rule></Group></Benchmark>'
+    const xml='<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2" id="sample"><title>Lab</title><version>1</version><plain-text id="release-info">Release: 4 Benchmark Date: 2026</plain-text><Group id="group"><Rule id="example"><title>Review &amp; confirm</title></Rule></Group></Benchmark>'
     await page.setInputFiles('#packFile',{name:'lab.xml',mimeType:'application/xml',buffer:Buffer.from(xml)})
     await page.click('#packLoad')
     await page.waitForFunction(()=>document.querySelector('#packName').textContent.includes('Lab'),null,{timeout:3000})
+    assert.match(await page.innerText('#packName'),/Lab · 1 · Release 4/)
     assert.match(await page.innerText('#packCounts'),/Unable to Determine 1/)
+    const oscal={catalog:{metadata:{title:'Example catalog',version:'3.2'},groups:[{controls:[{id:'ex-1',title:'First control'}]}]}}
+    await page.setInputFiles('#packFile',{name:'wrong-name.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(oscal))})
+    await page.waitForSelector('#packLoad:enabled')
+    assert.match(await page.innerText('#packPreview'),/Example catalog/)
+    await page.click('#packRemember')
+    assert.match(await page.textContent('#catalogChoice'),/Example catalog · 3.2/)
+    await page.setInputFiles('#packFile',{name:'v1.xml',mimeType:'application/xml',buffer:Buffer.from(xml.replace('<version>1</version>',''))})
+    await page.waitForSelector('#packPreview:has-text("Missing checklist version")')
+    assert.ok(await page.isDisabled('#packLoad'))
     assert.doesNotMatch(await page.innerText('#evidenceRows'),/Reviewed ticket DEMO/)
     const policy=require('node:fs').readFileSync(path.resolve(__dirname,'pan-os.xml'),'utf8')
     for(const family of ['10.2','11.1','11.2','8.1']){
@@ -91,7 +105,7 @@ async function test(){
         await page.selectOption('#catalogSource','DISA STIG · manual')
         assert.equal(await page.locator('#catalogChoice option').count(),count)
       }else{
-        assert.doesNotMatch(await page.innerText('#catalogSource'),/DISA/)
+        assert.doesNotMatch(await page.textContent('#catalogSource'),/DISA/)
         await page.selectOption('#catalogSource','NIST SP 800-53 · manual')
       }
       await page.click('#catalogApply')

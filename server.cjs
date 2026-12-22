@@ -9,6 +9,7 @@ fs.mkdirSync(dir,{recursive:true,mode:0o700})
 const db=new DatabaseSync(path.join(dir,'portal.sqlite'))
 const {standardProfile,validateLibrary}=require('./library.js')
 db.exec('CREATE TABLE IF NOT EXISTS libraries(owner TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL)')
+db.exec('CREATE TABLE IF NOT EXISTS checklists(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, title TEXT, version TEXT, release TEXT, vendor TEXT, family TEXT, payload TEXT, UNIQUE(owner,title,version,release,vendor,family))')
 function libraryFor(user){
   const row=db.prepare('SELECT revision,payload FROM libraries WHERE owner=?').get(user)
   return row?{...JSON.parse(row.payload),revision:row.revision}:{revision:0,profiles:[standardProfile()],active:'Standard'}
@@ -65,6 +66,12 @@ async function serve(req,res){
   if(!user&&!(url==='/api/login'&&req.method==='POST'))return fail(401,'Sign in again')
   if(user)session.until=Date.now()+ttl
   if(req.method==='GET'){
+    if(url==='/api/checklists')return reply(200,db.prepare('SELECT id,title,version,release,vendor,family,json_array_length(payload,\'$.controls\') AS count FROM checklists WHERE owner=? ORDER BY title,version,release').all(user))
+    const packId=url.match(/^\/api\/checklists\/(\d+)$/)?.[1]
+    if(packId){
+      const row=db.prepare('SELECT payload FROM checklists WHERE id=? AND owner=?').get(packId,user)
+      return row?reply(200,JSON.parse(row.payload)):fail(404,'Checklist unavailable')
+    }
     if(url==='/api/workspace')return reply(200,ops.snapshot(user))
     if(url==='/api/library')return reply(200,libraryFor(user))
     if(url==='/api/audits')return reply(200,db.prepare('SELECT id,label,saved,format,rules,high,skipped FROM audits WHERE owner=? ORDER BY id DESC').all(user))
@@ -78,13 +85,30 @@ async function serve(req,res){
   const chunks=[]
   let bytes=0
   for await(const chunk of req){
-    if((bytes+=chunk.length)>(url==='/api/audits'?256000000:url==='/api/library'||url==='/api/workspace'?1000000:4096))return fail(413,'Request too large')
+    if((bytes+=chunk.length)>(url==='/api/audits'?256000000:url==='/api/checklists'?20000000:url==='/api/library'||url==='/api/workspace'?1000000:4096))return fail(413,'Request too large')
     chunks.push(chunk)
   }
   let body
   try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{return fail(400,'Invalid JSON')}
   if(!body)return fail(400,'Missing data')
   if(user&&ops.roleOf(user)==='viewer'&&url!=='/api/logout'&&url!=='/api/login')return fail(403,'Viewer access is read only')
+  if(url==='/api/checklists'){
+    if(Number.isSafeInteger(body.remove)){
+      db.prepare('DELETE FROM checklists WHERE id=? AND owner=?').run(body.remove,user)
+      return reply(200,{ok:true})
+    }
+    const {title,version,release='',vendor,family,controls}=body
+    const valid=(s,n)=>typeof s==='string'&&s.length<=n&&s.trim()===s&&!!s&&!/[\u0000-\u001f]/.test(s)
+    if(!valid(title,512)||!valid(version,80)||(release!==''&&!valid(release,80))||
+       !valid(vendor,40)||!valid(family,40)||!Array.isArray(controls)||!controls.length||controls.length>5000||
+       controls.some(c=>!valid(c?.id,256)||!valid(c.title,512)||!Array.isArray(c.checks)||c.checks.length>50||
+         c.checks.some(k=>!valid(k,32)))||new Set(controls.map(c=>c.id)).size!==controls.length)
+      return fail(400,'Invalid checklist metadata or controls')
+    const payload=JSON.stringify({title,version,...(release?{release}:{}),vendor,family,controls:controls.map(({id,title,checks})=>({id,title,checks}))})
+    const row=db.prepare('INSERT OR IGNORE INTO checklists(owner,title,version,release,vendor,family,payload) VALUES(?,?,?,?,?,?,?)')
+      .run(user,title,version,release,vendor,family,payload)
+    return row.changes?reply(201,{id:row.lastInsertRowid}):fail(409,'That checklist version is already in your library.')
+  }
   if(url==='/api/workspace')return ops.write(user,body,reply,fail)
   if(url==='/api/library'){
     const {profiles,active,revision}=body

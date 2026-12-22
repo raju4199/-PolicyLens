@@ -195,7 +195,7 @@ function displayChecklist(){
   $('#deviceSummary').textContent=resultCounts(d.controls.map(c=>c.result))
   $('#openChecklist').onclick=()=>openView('evidence')
   $('#packTarget').textContent=d.family?d.baseline+' · '+d.version:'Manual review only. Import a supported OS version for automatic checks.'
-  $('#packLoad').disabled=$('#packFile').disabled=false
+  resetPackPreview()
   if(!pack)return
   const rows=checklistRows(d)
   $('#packName').textContent=checklistLabel(pack)
@@ -217,18 +217,68 @@ function displayChecklist(){
   }
   select.onchange()
 }
-$('#packLoad').onclick=async()=>{
+let checklistApi,personalPacks=[],pendingPack
+async function initChecklists(api){
+  checklistApi=api
+  personalPacks=await api('checklists')
+}
+function resetPackPreview(){
+  pendingPack=null
+  $('#packPreview').replaceChildren()
+  $('#packLoad').disabled=$('#packRemember').disabled=true
+  $('#packStorage').textContent=checklistApi?'Add saves the checklist and mappings privately to your portal account.':'My checklists lasts until this page closes or reloads.'
+}
+$('#packFile').onchange=async()=>{
+  resetPackPreview()
+  $('#packMessage').textContent=''
   const current=report,file=$('#packFile').files[0]
+  if(!file)return
   try{
-    check(file&&file.size<=20000000,'Choose a checklist up to 20 MB.')
+    check(file.size<=20000000,'Choose a checklist up to 20 MB.')
     const text=await file.text()
-    if(report!==current)return
+    if(report!==current||file!==$('#packFile').files[0])return
     const d=catalogTarget(current)
     const pack=unpackChecklist(text,d.family?d:{...d,family:'Manual',controls:[]})
-    if(!confirm('Apply '+checklistLabel(pack)+' ('+pack.controls.length+' controls) to this snapshot? Verify the target and scope. This replaces any pending checklist reviews.'))return
-    current.device={...d,checklist:pack}
-    refreshBenchmark()
-  }catch(e){$('#packMessage').textContent=e instanceof SyntaxError?'Invalid checklist JSON.':e.message}
+    const auto=pack.controls.filter(c=>c.checks.length).length
+    $('#packPreview').innerHTML=table(['Checklist','Version','Release','Audit target','Mapped','Manual'],[
+      [pack.title,pack.version,pack.release||'—',d.vendor+' · '+pack.family,auto,pack.controls.length-auto]])
+    const summary=document.createElement('p')
+    summary.textContent=pack.controls.length+' controls read. Verify that the checklist applies to this audit. The target for XCCDF and OSCAL comes from the open audit.'
+    $('#packPreview').prepend(summary)
+    pendingPack={pack,current}
+    $('#packLoad').disabled=$('#packRemember').disabled=false
+  }catch(e){$('#packPreview').textContent=e instanceof SyntaxError?'Invalid checklist JSON.':e.message}
+}
+$('#packLoad').onclick=()=>{
+  if(!pendingPack||pendingPack.current!==report)return
+  const {pack}=pendingPack
+  if(!confirm('Apply '+checklistLabel(pack)+' ('+pack.controls.length+' controls)? This replaces any pending checklist reviews.'))return
+  report.device={...catalogTarget(report),checklist:pack}
+  refreshBenchmark()
+}
+$('#packRemember').onclick=async()=>{
+  const item=pendingPack
+  if(!item||item.current!==report)return
+  $('#packRemember').disabled=true
+  try{
+    const {pack}=item
+    const key=p=>JSON.stringify([p.vendor,p.family,p.title,p.version,p.release||''])
+    check(!personalPacks.some(p=>key(p)===key(pack)),'This version is already saved. Remove it before replacing it.')
+    if(checklistApi){
+      await checklistApi('checklists',pack)
+      personalPacks=await checklistApi('checklists')
+    }else personalPacks.push({...pack,count:pack.controls.length})
+    if(pendingPack!==item)return
+    catalogOptions(catalogTarget(report))
+    $('#catalogSource').value='My checklists'
+    $('#catalogSource').onchange()
+    const index=personalPacks.filter(p=>p.vendor===pack.vendor&&p.family===pack.family).findIndex(p=>key(p)===key(pack))
+    $('#catalogChoice').selectedIndex=index
+    $('#catalogChoice').onchange()
+    $('#packStorage').textContent='Added '+checklistLabel(pack)+'. Choose Load checklist to start reviewing.'
+  }catch(e){
+    if(pendingPack===item){$('#packRemember').disabled=false;$('#packStorage').textContent=e.message}
+  }
 }
 $('#manualReview').onsubmit=e=>{
   e.preventDefault()
@@ -266,6 +316,8 @@ function catalogOptions(d){
   const url=Object.hasOwn(cis,d.vendor)?'https://www.cisecurity.org/benchmark/'+cis[d.vendor]:'https://www.cisecurity.org/cis-benchmarks'
   $('#cisPublisher').href=url
   const groups=new Map()
+  const mine=personalPacks.filter(p=>p.vendor===d.vendor&&p.family===(d.family||'Manual'))
+  if(mine.length)groups.set('My checklists',mine)
   if(d.family&&d.controls.length){
     const all=[...new Map(d.controls.map(c=>[c.id,c])).values()]
     const local=[{title:d.baseline,version:'v2',controls:all.map(c=>({id:c.id,title:c.title,checks:[c.id]}))}]
@@ -284,27 +336,39 @@ function catalogOptions(d){
   if(groups.has(previous))source.value=previous
   const selected=()=>groups.get(source.value)[choice.selectedIndex]
   choice.onchange=()=>{
-    const p=selected(),count=p.entries?.length||p.controls?.length
+    const p=selected(),count=p.count||p.entries?.length||p.controls?.length
+    $('#catalogRemove').hidden=source.value!=='My checklists'
     link.hidden=!p.url
     if(p.url)link.href=p.url
     else link.removeAttribute('href')
     link.textContent=p.vendor?'Download DISA source ZIP':p.entries?'View NIST source JSON':'Open CIS publisher page'
     apply.hidden=!count
-    $('#catalogInfo').textContent=count?count+' controls · '+(p.entries?
+    $('#catalogInfo').textContent=p.count?p.count+' controls · Saved checklist for '+p.vendor+' '+p.family:count?count+' controls · '+(p.entries?
       'Offline ID and title inventory. Check applicability and record evidence manually.':'Runs local device checks. Results cover only the listed criteria.') :
       'Choose a version on the publisher page. For an authorized XML or JSON file, use the import option below. PDF files cannot run as checks.'
   }
   source.onchange=()=>{
-    choice.replaceChildren(...groups.get(source.value).map(p=>new Option(p.title+(p.version?' · '+p.version:''))))
+    choice.replaceChildren(...groups.get(source.value).map(p=>new Option(p.title+(p.version?' · '+p.version:'')+(p.release?' · Release '+p.release:''))))
     choice.onchange()
   }
   source.onchange()
-  apply.onclick=()=>{
+  $('#catalogRemove').onclick=async()=>{
+    const p=selected(),current=report
+    if(!mine.includes(p)||!confirm('Remove '+checklistLabel(p)+' from My checklists? Saved audits will remain.'))return
     try{
-      const p=selected()
+      if(checklistApi)await checklistApi('checklists',{remove:p.id})
+      personalPacks=personalPacks.filter(x=>x!==p)
+      if(report===current){catalogOptions(d);$('#packRemember').disabled=!pendingPack}
+    }catch(e){$('#packMessage').textContent=e.message}
+  }
+  apply.onclick=async()=>{
+    try{
+      const current=report,item=selected()
+      const p=mine.includes(item)&&checklistApi?await checklistApi('checklists/'+item.id):item
+      if(report!==current||item!==selected())return
       const controls=p.controls||p.entries.map(([id,title])=>({id,title}))
       const target={...d,family:d.family||'Manual'}
-      const pack=unpackChecklist(JSON.stringify({title:p.title,version:p.version,controls,vendor:d.vendor,family:target.family}),target)
+      const pack=unpackChecklist(JSON.stringify({title:p.title,version:p.version,release:p.release,controls,vendor:d.vendor,family:target.family}),target)
       if(p.url)pack.source=p.url
       if(!confirm('Load '+checklistLabel(pack)+' ('+controls.length+' controls)? Verify scope. This replaces the current checklist and its reviews.'))return
       report.device={...d,checklist:pack}

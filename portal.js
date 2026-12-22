@@ -38,6 +38,7 @@ function startPortal(){
     $('#login').hidden=!!user
     if(!user)return
     await initLibrary(api)
+    await initChecklists(api)
     desk=await createDesk(api,user,()=>({history,auditId,selected}),home)
     $('#identity').textContent='Signed in as '+user
     $('#account').hidden=false

@@ -44,7 +44,17 @@ async function run(){
   const report=review(fs.readFileSync('sample.csv','utf8'))
   report.source='sample.csv'
   assert.equal((await call('/api/audits',session,{label:'Test',report})).status,201)
+  const template=JSON.parse(fs.readFileSync('accuracy/device-checklist.json','utf8'))
+  for(const c of template.controls)c.checks??=[]
+  template.controls[0].review={note:'private'}
+  const savedPack=await call('/api/checklists',session,template)
+  assert.equal(savedPack.status,201)
+  const packId=(await savedPack.json()).id
+  assert.equal((await call('/api/checklists',session,template)).status,409)
+  assert.equal((await call('/api/checklists',session,{...template,version:'2.0'})).status,201)
   const bob=await login(b)
+  assert.equal((await call('/api/checklists/'+packId,bob)).status,404)
+  await call('/api/checklists',bob,{remove:packId})
   const adminSession=await login(admin)
   const command=(sid,body)=>call('/api/workspace',sid,body)
   assert.equal((await command(session,{op:'role',name:'alice',role:'admin'})).status,403)
@@ -71,6 +81,10 @@ async function run(){
   assert.equal(workspace.days,120)
   assert.equal(workspace.requests[0].state,'Approved')
   assert.equal((await (await call('/api/audits/1',next)).json()).rules.length,9)
+  assert.equal((await (await call('/api/checklists',next)).json()).length,2)
+  assert.equal((await (await call('/api/checklists/'+packId,next)).json()).controls[0].review,undefined)
+  await call('/api/checklists',next,{remove:packId})
+  assert.equal((await call('/api/checklists/'+packId,next)).status,404)
   await call('/api/logout',next,{})
   assert.equal((await call('/api/audits',next)).status,401)
   const operator=await login(admin)
@@ -78,6 +92,7 @@ async function run(){
   const restricted=await login(b)
   assert.equal((await command(restricted,{op:'settings',days:60})).status,403)
   assert.equal((await call('/api/audits',restricted,{label:'X',report})).status,403)
+  assert.equal((await call('/api/checklists',restricted,template)).status,403)
   console.log('API, account isolation and restart persistence passed')
   if(process.env.PLAYWRIGHT_CORE){
     browser=await require(process.env.PLAYWRIGHT_CORE).firefox.launch()

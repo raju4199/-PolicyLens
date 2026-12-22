@@ -31,15 +31,18 @@
 <div class="line">
 <label>Source <select id="catalogSource"></select></label>
 <label>Checklist <select id="catalogChoice"></select></label>
-<button type="button" id="catalogApply">Load selected checklist</button>
+<button type="button" id="catalogApply">Load selected checklist</button><button type="button" id="catalogRemove" hidden>Remove from library</button>
 </div>
 <p id="catalogInfo"></p>
 <p><a id="catalogLink" target="_blank" rel="noopener noreferrer">View publisher source</a></p>
 <details id="catalogImport"><summary>Import a file from CIS or another publisher</summary>
-<p>Get a benchmark from <a id="cisPublisher" target="_blank" rel="noopener noreferrer">CIS Benchmarks</a>, the <a href="https://ncp.nist.gov/" target="_blank" rel="noopener noreferrer">NIST checklist directory</a> or <a href="https://www.cyber.mil/stigs/downloads/" target="_blank" rel="noopener noreferrer">DISA</a>. Extract ZIP files first. PDFs are for reading. Use standalone XCCDF XML or PolicyLens JSON for import.</p>
+<p>Get a benchmark from <a id="cisPublisher" target="_blank" rel="noopener noreferrer">CIS Benchmarks</a>, the <a href="https://ncp.nist.gov/" target="_blank" rel="noopener noreferrer">NIST checklist directory</a> or <a href="https://www.cyber.mil/stigs/downloads/" target="_blank" rel="noopener noreferrer">DISA</a>. Extract ZIP files first. PDFs are for reading. Use standalone XCCDF XML or PolicyLens / OSCAL catalog JSON for import.</p>
 <p>Verify the vendor, OS and scope. XML rules require manual evidence. JSON mappings can use existing Device checks. No external checks run.</p>
 <label>Checklist (XCCDF or JSON) <input id="packFile" type="file" accept=".xml,.xccdf,.json"></label>
-<button id="packLoad" type="button">Load checklist</button>
+<div id="packPreview" aria-live="polite"></div>
+<button id="packLoad" type="button" disabled>Load checklist</button>
+<button id="packRemember" type="button" disabled>Add to My checklists</button>
+<p id="packStorage"></p>
 </details>
 <p role="status" id="packMessage"></p>
 <div id="packWork" hidden>

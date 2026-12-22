@@ -145,16 +145,36 @@ const undetermined='Unable to Determine'
 function unpackChecklist(text,device){
   check(device?.family,'Import a policy with a supported version header first.')
   let pack
+  text=text.replace(/^\uFEFF/,'')
   if(text.trimStart().startsWith('<')){
     check(!/<!DOCTYPE|<!ENTITY/i.test(text),'XML entities and DTDs are unsupported.')
     const xml=new DOMParser().parseFromString(text,'application/xml'),root=xml.documentElement
     const ns=root.namespaceURI
     check(root.localName==='Benchmark'&&/^http:\/\/checklists\.nist\.gov\/xccdf\/1\.[12]$/.test(ns||'')&&!xml.querySelector('parsererror'),'Expected an XCCDF 1.1 or 1.2 Benchmark.')
     const field=(node,name)=>[...node.children].find(n=>n.localName===name&&n.namespaceURI===ns)?.textContent.trim()
+    const release=[...root.children].find(n=>n.localName==='plain-text'&&n.getAttribute('id')==='release-info')?.textContent.match(/\bRelease:\s*(\d+)\b/i)?.[1]
     const rules=Array.from(root.getElementsByTagNameNS(ns,'Rule'))
-    pack={vendor:device.vendor,family:device.family,title:field(root,'title'),version:field(root,'version'),
+    pack={vendor:device.vendor,family:device.family,title:field(root,'title'),version:field(root,'version'),release,
       controls:rules.map(r=>({id:r.getAttribute('id'),title:field(r,'title')}))}
-  }else pack=JSON.parse(text)
+  }else{
+    pack=JSON.parse(text)
+    if(pack?.catalog?.metadata){
+      const catalog=pack.catalog,controls=[]
+      function visit(node,depth){
+        check(depth<40,'OSCAL hierarchy exceeds 40 levels.')
+        for(const group of node.groups||[])visit(group,depth+1)
+        for(const item of node.controls||[]){
+          check(controls.length<5000,'Expected up to 5,000 controls.')
+          controls.push({id:item.id,title:item.title})
+          visit(item,depth+1)
+        }
+      }
+      visit(catalog,0)
+      pack={vendor:device.vendor,family:device.family,title:catalog.metadata.title,version:catalog.metadata.version,controls}
+    }
+  }
+  check(typeof pack?.title==='string'&&pack.title.trim(),'Missing checklist title. Supply a title in the source file.')
+  check(typeof pack.version==='string'&&pack.version.trim(),'Missing checklist version. Supply the published version in the source file.')
   check(pack?.vendor===device.vendor&&pack.family===device.family,'Checklist vendor or OS family does not match this audit.')
   check(Array.isArray(pack.controls)&&pack.controls.length>=1&&pack.controls.length<=5000,'Expected 1–5,000 controls.')
   const str=(x,max)=>{
@@ -170,7 +190,9 @@ function unpackChecklist(text,device){
     check(Array.isArray(checks)&&checks.length<=available.size&&checks.every(k=>available.has(k))&&new Set(checks).size===checks.length,'Unknown or repeated local check ID.')
     return {id,title,checks}
   })
-  return {title:str(pack.title,512),version:str(pack.version,80),vendor:device.vendor,family:device.family,controls}
+  const result={title:str(pack.title,512),version:str(pack.version,80),vendor:device.vendor,family:device.family,controls}
+  if(pack.release!=null)result.release=str(pack.release,80)
+  return result
 }
 function checklistRows(device){
   const pack=device?.checklist
@@ -189,5 +211,5 @@ function checklistRows(device){
   })
 }
 function checklistLabel(pack){
-  return [pack.title,pack.version,pack.vendor,pack.family].join(' · ')
+  return [pack.title,pack.version,pack.release&&'Release '+pack.release,pack.vendor,pack.family].filter(Boolean).join(' · ')
 }
