@@ -1,0 +1,21 @@
+.portal:not(.reviewing) main,.portal #local{display:none}
+.portal body{min-height:100vh;background:linear-gradient(165deg,#dfecef,#f5f7fb 48%)}
+#login{max-width:410px;width:92%;margin:10vh auto;padding:36px;box-shadow:0 16px 64px #15284112}
+#login small{color:#057268;font-weight:700;letter-spacing:1px}
+#login h1{margin:12px 0 0}
+#auth label{display:grid;gap:6px;margin:18px 0;font-weight:600}
+#auth button{width:100%}
+#account{margin-left:auto}
+#account button{background:transparent;border-color:#526079;padding:6px 10px}
+#library,#message{width:min(1180px,94%);margin:4vh auto;padding:28px}
+#library .card{background:#f6f9fc}
+#library .scroll{max-height:55vh}
+#history td{white-space:normal;overflow-wrap:anywhere}
+#history tr{cursor:auto}
+#history td:nth-child(2){max-width:none}
+#history button{padding:6px 10px}
+#authError,#message{color:#aa1736;margin-top:12px}
+#storeBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+#saveInfo{color:#496078}
+@media(max-width:570px){#library{padding:14px}#account button{font-size:12px;padding:5px}#storeBar input{width:100%}}
+@media print{#storeBar,#message,#library,#login{display:none!important}}

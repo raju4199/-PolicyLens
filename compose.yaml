@@ -1,0 +1,28 @@
+name: policylens
+services:
+  portal:
+    build: .
+    image: policylens:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${POLICYLENS_IP:-127.0.0.1}:${POLICYLENS_PORT:-8834}:8834"
+    environment:
+      CERT_IP: "${POLICYLENS_IP:-127.0.0.1}"
+      PL_SERVICENOW_URL: "${PL_SERVICENOW_URL:-}"
+      PL_SERVICENOW_TOKEN: "${PL_SERVICENOW_TOKEN:-}"
+      PL_SIEM_URL: "${PL_SIEM_URL:-}"
+      PL_SIEM_TOKEN: "${PL_SIEM_TOKEN:-}"
+      PL_WEBHOOK_URL: "${PL_WEBHOOK_URL:-}"
+      PL_WEBHOOK_TOKEN: "${PL_WEBHOOK_TOKEN:-}"
+      PL_FIREWALL_URL: "${PL_FIREWALL_URL:-}"
+      PL_FIREWALL_TOKEN: "${PL_FIREWALL_TOKEN:-}"
+    volumes:
+      - portal-data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  portal-data:

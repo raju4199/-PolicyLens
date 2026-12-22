@@ -1,6 +1,13 @@
 'use strict';
 function check(ok,msg){if(!ok) throw Error(msg)}
 function network(s){
+  if(s.includes('-')){
+    const pair=s.split('-')
+    check(pair.length===2&&pair.every(v=>/^[0-9.]+$/.test(v)),'Invalid IPv4 range')
+    const [lo,hi]=pair.map(x=>network(x)[0])
+    check(lo<=hi,'Reversed IPv4 range')
+    return [lo,hi]
+  }
   if(['all','any','any4','*'].includes(s.toLowerCase()))s='0.0.0.0/0'
   check(/^\d+\.\d+\.\d+\.\d+(\/\d{1,2})?$/.test(s),'Expected IPv4 or CIDR')
   const [addr,bits='32']=s.split('/')
@@ -30,13 +37,13 @@ function csvRows(s){
       else {quoted=false;closed=true}
     }else if(c===','||c==='\n'){
       row.push(v.trim());v='';closed=false
-      if(c==='\n'){if(row.some(Boolean))rows.push(row);row=[]}
+      if(c==='\n'){if(row.some(Boolean)){check(rows.length<=100000,'This import exceeds 100,000 records.');rows.push(row)};row=[]}
     }else if(c==='"'&&!v&&!closed)quoted=true
     else {check(!closed&&c!=='"','Malformed CSV quoting');v+=c}
   }
   check(!quoted,'Unclosed CSV field')
   const header=rows.shift()?.map(k=>k.toLowerCase())||[]
-  const fields='source destination protocol port action id name enabled logging policy from to'.split(' ')
+  const fields='source destination protocol port action id name enabled logging policy from to hits days owner expires'.split(' ')
   check(fields.slice(0,5).every(k=>header.includes(k)),'CSV needs source, destination, protocol, port and action')
   check(new Set(header).size===header.length&&header.every(k=>fields.includes(k)),'Unexpected or repeated CSV column. Use the template.')
   return rows.map((values,i)=>{
@@ -69,38 +76,6 @@ function asa(line){
   check(!w.length||/^log( (disable|default|[0-7]|informational|warnings))?( interval \d+)?$/.test(w.join(' ')),'Unsupported ACL qualifier')
   return {policy,action,protocol,source,destination,port,enabled,logging}
 }
-function forti(s,add){
-  const addresses=new Map()
-  check(!/^config vdom\b/m.test(s),'Export one VDOM at a time')
-  const blocks=type=>[...s.matchAll(new RegExp('^config firewall '+type+'[ \\t]*\\n([\\s\\S]*?)^end[ \\t]*$','gm'))]
-  function edits(block){
-    const entries=[...block[1].matchAll(/^\s*edit (.+)\n([\s\S]*?)^\s*next\s*$/gm)]
-    check(entries.length===(block[1].match(/^\s*edit /gm)||[]).length,'Incomplete or nested FortiGate entries')
-    return entries.map(([,id,body])=>{
-      const d=Object.create(null)
-      for(const l of body.trim().split('\n')){
-        const m=l.trim().match(/^set (\S+) (.+)$/)
-        if(m)d[m[1]]=m[2].replace(/^"(.*)"$/,'$1')
-        else d.invalid=true
-      }
-      return [id.trim().replace(/^"(.*)"$/,'$1'),d]
-    })
-  }
-  for(const block of blocks('address'))for(const [id,d] of edits(block)){
-    if(d.subnet&&(!d.type||d.type==='ipmask'))try{addresses.set(id,subnet(...d.subnet.split(' ')))}catch{}
-  }
-  const policies=blocks('policy')
-  check(policies.length===1&&s.match(/^config firewall policy\s*$/gm)?.length===1,'Expected one complete config firewall policy section')
-  for(const [id,d] of edits(policies[0]))add(id,()=>{
-    const allowed='name uuid srcintf dstintf srcaddr dstaddr action schedule service logtraffic logtraffic-start status comments nat utm-status ssl-ssh-profile av-profile webfilter-profile ips-sensor application-list inspection-mode'.split(' ')
-    check(Object.keys(d).every(k=>allowed.includes(k))&&d.schedule==='always','Unsupported policy option or schedule')
-    check([d.srcintf,d.dstintf].every(v=>v&&!v.includes('"')),'Expected single interfaces')
-    const resolve=a=>a==='all'?'any':addresses.get(a)
-    const service=d.service?.toLowerCase()
-    check(service==='all'||Object.hasOwn(services,service),'Unsupported service')
-    return {id,name:d.name,from:d.srcintf,to:d.dstintf,source:resolve(d.srcaddr),destination:resolve(d.dstaddr),action:d.action||'deny',protocol:service==='all'?'any':'tcp',port:services[service]||'any',enabled:d.status==='disable'?'no':'yes',logging:d.logtraffic==='disable'?'no':d.logtraffic==='all'?'yes':'unknown'}
-  })
-}
 function pan(s,add){
   check(!/<!DOCTYPE/i.test(s),'DOCTYPE unsupported')
   const xml=new DOMParser().parseFromString(s,'application/xml')
@@ -122,16 +97,25 @@ function pan(s,add){
   })
 }
 function parsePolicy(input){
-  const s=input.replace(/\r\n?/g,'\n').trim(),rules=[],warnings=[]
+  const s=input.replace(/\r\n?/g,'\n').replace(/^\uFEFF/,''),rules=[],warnings=[],coverage={outside:[],skipped:[]}
   let total=0,format
-  function add(label,read){
-    check(++total<=5000,'Limit exceeded. Use up to 5,000 rules.')
+  function add(label,read,location){
+    check(++total<=100000,'This import exceeds 100,000 rules. Split it by independent policy.')
     try{
       const r=read()
-      r.index=total;r.id=r.id||String(total);r.name=r.name||'Rule '+r.id
+      r.location=r.location||location||'Record '+total
+      r.stableId=r.id||(format==='PAN-OS'?r.name:null)
+      r.index=total;r.id=r.stableId||String(total);r.name=r.name||'Rule '+r.id
+      if(r.hits || r.days){
+        check(/^\d+$/.test(r.hits)&&Number.isSafeInteger(+r.hits)&&/^\d+$/.test(r.days)&&+r.days>0&&+r.days<=36500,'Provide nonnegative hits and positive observation days')
+        r.hits=Number(r.hits)
+        r.days=Number(r.days)
+      }
+      if(r.expires)check(/^\d{4}-\d{2}-\d{2}$/.test(r.expires)&&Number.isFinite(Date.parse(r.expires))&&new Date(r.expires).toISOString().startsWith(r.expires),'Invalid expiry date')
+      r.zoneContext=!!(r.from&&r.to)
       r.policy=r.policy||'Default';r.from=r.from||'any';r.to=r.to||'any'
       check(r.source&&r.destination,'Missing or unresolved address')
-      r.src=network(r.source);r.dst=network(r.destination)
+      r.src=r.sources?.[0]||network(r.source);r.dst=r.destinations?.[0]||network(r.destination)
       r.protocol=r.protocol?.toLowerCase()
       if(r.protocol==='ip')r.protocol='any'
       check(['tcp','udp','icmp','any'].includes(r.protocol),'Invalid protocol')
@@ -146,14 +130,24 @@ function parsePolicy(input){
       r.logging=(r.logging||'unknown').toLowerCase()
       check(['yes','no'].includes(r.enabled)&&['yes','no','unknown'].includes(r.logging),'Invalid enabled or logging value')
       rules.push(r)
-    }catch(err){warnings.push('Record '+total+' ('+String(label||total).slice(0,60)+') — '+err.message)}
+     }catch(err){
+      coverage.skipped.push(total)
+      warnings.push((location||'Record '+total)+' — '+(err instanceof TypeError?'Invalid or missing value':err.message))
+    }
   }
-  if(s.startsWith('<')){format='PAN-OS';pan(s,add)}
-  else if(/^config firewall policy\b/m.test(s)){format='FortiGate';forti(s,add)}
-  else if(/^access-list\s/m.test(s)){
+  if(s.trimStart().startsWith('<')){format='PAN-OS';pan(s.trim(),add)}
+  else if(/^\s*config firewall policy\b/m.test(s)){format='FortiGate';forti(s,add,coverage)}
+  else if(/^\s*access-list\s/m.test(s)){
     format='Cisco ASA'
-    for(const l of s.split('\n'))if(/^access-list\s/.test(l)&&!/^access-list \S+ remark\b/.test(l))add(l.split(' ')[1],()=>asa(l))
+    for(const [i,line] of s.split('\n').entries()){
+      const l=line.trim()
+      if(!l||l.startsWith('!')||/^access-list \S+ remark\b/.test(l))continue
+      if(/^access-list\s/.test(l))add(null,()=>asa(l),'Line '+(i+1))
+      else coverage.outside.push(i+1)
+    }
   }else {format='CSV';for(const r of csvRows(s))add(r.id,()=>r)}
   check(rules.length,warnings[0]||'No rules found')
-  return {format,total,rules,warnings}
+  return {format,total,rules,warnings,coverage,device:format==='FortiGate'?deviceBaseline(s):undefined}
 }
+
+if(typeof module!=='undefined'&&module.exports)module.exports={network}

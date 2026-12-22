@@ -1,0 +1,28 @@
+'use strict'
+const fs=require('node:fs'),assert=require('node:assert/strict')
+const {review}=Function(['engine','sets','device','fortigate','library','governance','review'].map(f=>fs.readFileSync(f+'.js','utf8')).join('\n')+'\nreturn {review}')()
+function fixture(count){
+  const rows=['id,name,source,destination,protocol,port,action,logging']
+  for(let i=0;i<count-1;i++){
+    const n=(i*65537)%16777216
+    rows.push((i+1)+',Office web service '+i+',192.0.2.0/24,10.'+(n>>>16)+'.'+((n>>>8)&255)+'.'+(n&255)+',tcp,443,allow,yes')
+  }
+  rows.push(count+',Default,any,any,any,any,deny,yes')
+  return rows.join('\n')
+}
+module.exports=fixture
+if(require.main===module){
+  const data=fixture(100000)
+  const before=performance.now()
+  const report=review(data)
+  assert.equal(report.rules.length,100000)
+  assert.equal(report.warnings.length,0)
+  assert.equal(report.rules.at(-1).blockers.length,99999)
+  assert.equal(report.rules.at(-1).rank,0)
+  console.log(data.length+' bytes, 100000 rules, '+Math.round(performance.now()-before)+' ms')
+  assert.throws(()=>review(data+'\n100001,Extra,any,any,any,any,deny,yes'),/100,000/)
+  const parts=['source,destination,protocol,port,action']
+  for(let i=0;i<256;i++)parts.push('192.0.2.'+i+',any,tcp,443,allow')
+  parts.push('192.0.2.0/24,any,tcp,443,deny')
+  assert.equal(review(parts.join('\n')).rules.at(-1).relation,'Shadowed')
+}

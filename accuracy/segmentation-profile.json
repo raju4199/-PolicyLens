@@ -1,0 +1,151 @@
+{
+  "name": "Segmentation demo",
+  "ports": "22,23,445,3389,5900,5985,5986",
+  "minDays": 1,
+  "checks": [
+    {
+      "id": "PL-001",
+      "title": "Unrestricted allow",
+      "rank": 5,
+      "enabled": true
+    },
+    {
+      "id": "PL-002",
+      "title": "Any source",
+      "rank": 3,
+      "enabled": true
+    },
+    {
+      "id": "PL-003",
+      "title": "Any destination",
+      "rank": 3,
+      "enabled": true
+    },
+    {
+      "id": "PL-004",
+      "title": "Broad service access",
+      "rank": 4,
+      "enabled": true
+    },
+    {
+      "id": "PL-005",
+      "title": "Sensitive TCP ports",
+      "rank": 4,
+      "enabled": true
+    },
+    {
+      "id": "PL-006",
+      "title": "Shadowed rule",
+      "rank": 4,
+      "enabled": true
+    },
+    {
+      "id": "PL-007",
+      "title": "Duplicate match",
+      "rank": 3,
+      "enabled": true
+    },
+    {
+      "id": "PL-008",
+      "title": "Redundant rule",
+      "rank": 3,
+      "enabled": true
+    },
+    {
+      "id": "PL-009",
+      "title": "Partial overlap",
+      "rank": 3,
+      "enabled": true
+    },
+    {
+      "id": "PL-010",
+      "title": "Disabled rule",
+      "rank": 1,
+      "enabled": true
+    },
+    {
+      "id": "PL-011",
+      "title": "Logging disabled",
+      "rank": 2,
+      "enabled": true
+    },
+    {
+      "id": "PL-012",
+      "title": "Zero recorded hits",
+      "rank": 2,
+      "enabled": true
+    },
+    {
+      "id": "PL-013",
+      "title": "Past review expiry",
+      "rank": 4,
+      "enabled": true
+    },
+    {
+      "id": "PL-014",
+      "title": "Missing global deny",
+      "rank": 1,
+      "enabled": true
+    },
+    {
+      "id": "PL-015",
+      "title": "Missing owner",
+      "rank": 1,
+      "enabled": false
+    },
+    {
+      "id": "PL-016",
+      "title": "Logging unknown",
+      "rank": 1,
+      "enabled": false
+    },
+    {
+      "id": "PL-017",
+      "title": "Insufficient usage data",
+      "rank": 1,
+      "enabled": false
+    },
+    {
+      "id": "PL-018",
+      "title": "Past deny expiry",
+      "rank": 3,
+      "enabled": true
+    }
+  ],
+  "custom": [
+    {
+      "id": "C-rdp",
+      "title": "Remote desktop exposure",
+      "enabled": true,
+      "rank": 5,
+      "action": "Allow",
+      "protocol": "tcp",
+      "ports": "3389",
+      "source": "any",
+      "destination": "*",
+      "policy": "*",
+      "from": "*",
+      "to": "*",
+      "detail": "Restrict remote desktop to approved gateways and administrators."
+    }
+  ],
+  "exceptions": [],
+  "matrix": [
+    {
+      "id": "Z-guest",
+      "from": "Guest",
+      "to": "Servers",
+      "mode": "Deny",
+      "ports": "*",
+      "rank": 5
+    },
+    {
+      "id": "Z-office",
+      "from": "Office",
+      "to": "Servers",
+      "mode": "TCP",
+      "ports": "443",
+      "rank": 4
+    }
+  ]
+}

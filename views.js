@@ -1,0 +1,181 @@
+'use strict'
+const tabs=[...document.querySelectorAll('[data-view]')]
+function openView(name){
+  for(const tab of tabs){
+    const selected=tab.dataset.view===name
+    tab.setAttribute('aria-pressed',String(selected))
+    $('#'+tab.dataset.view).hidden=!selected
+  }
+  $('#focused').hidden=name!=='explorer'||!focusRecords
+}
+for(const tab of tabs)tab.onclick=()=>openView(tab.dataset.view)
+
+let tableSerial=0
+function table(headers,rows){
+  const cells=(row,tag)=>'<tr>'+row.map(v=>'<'+tag+'>'+esc(v??'—')+'</'+tag+'>').join('')+'</tr>'
+  if(!rows.length)return '<p>No matching records.</p>'
+  const renderRows=start=>rows.slice(start,start+200).map(row=>cells(row,'td')).join('')
+  const grid='<div class="scroll"><table><thead>'+cells(headers,'th')+'</thead><tbody>'+renderRows(0)+'</tbody></table></div>'
+  if(rows.length<=200)return grid
+  const id='pages'+(++tableSerial)
+  queueMicrotask(()=>{
+    const bar=$('#'+id)
+    if(!bar)return
+    const [prev,next]=bar.querySelectorAll('button'),grid=bar.nextElementSibling
+    let at=0
+    function move(delta){
+      at+=delta
+      prev.disabled=at===0;next.disabled=at+200>=rows.length
+      bar.querySelector('span').textContent=(at+1)+'–'+Math.min(at+200,rows.length)+' of '+rows.length
+      if(delta)grid.querySelector('tbody').innerHTML=renderRows(at)
+      grid.scrollTop=0
+    }
+    prev.onclick=()=>move(-200);next.onclick=()=>move(200);move(0)
+  })
+  return '<div class="line" id="'+id+'"><button>Previous</button><span></span><button>Next</button></div>'+grid
+}
+function drill(check){
+  focusRecords=check?new Set(check.records):null
+  $('#focused').innerHTML=check?esc(check.label)+' &nbsp; <button>Show all rules</button>':''
+  if(check)$('#focused button').onclick=()=>drill(null)
+  $('#search').value=$('#action').value=$('#level').value=''
+  openView('explorer')
+  render()
+}
+function updateUsage(){
+  const days=Number($('#days').value)
+  const checks=controlSummary(report,days)
+  $('#checklist').innerHTML=checks.map(c=>'<button '+(c.records.length?'':'disabled')+'>'+esc(c.label)+'<b>'+c.records.length+'</b></button>').join('')
+  document.querySelectorAll('#checklist button').forEach((b,i)=>b.onclick=()=>drill(checks[i]))
+  const rows=[]
+  for(const r of report.rules){
+    if(r.enabled==='no')continue
+    const state=typeof r.hits!=='number'||r.days<days?'Insufficient data':r.hits===0?'Zero hits':'Recorded hits'
+    if($('#usageFilter').value==='All enabled'||$('#usageFilter').value===state)
+      rows.push([r.index,r.name,r.policy,r.owner||'Unknown',r.hits===''?null:r.hits,r.days||null,state,r.expires||null])
+  }
+  $('#activity').innerHTML=table(['#','Rule','Policy','Owner','Hits','Days','Activity','Expiry'],rows)
+}
+$('#days').onchange=$('#usageFilter').onchange=updateUsage
+function resetViews(){
+  focusRecords=null
+  renderGovernance()
+  openView('explorer')
+  $('#deviceTab').hidden=!report.device
+  $('#benchmark').textContent=report.device?report.device.baseline+' · Firmware '+report.device.version:''
+  $('#deviceResults').innerHTML=report.device?table(['ID','Check','Result','Evidence','Local criterion'],report.device.controls.map(c=>[c.id,c.title,c.result,c.evidence,c.expected])):''
+  $('#flow').reset()
+  $('#policy').innerHTML=[...new Set(report.rules.map(r=>r.policy))].map(p=>'<option>'+esc(p)+'</option>').join('')
+  $('#usageFilter').selectedIndex=0
+  $('#trace').textContent=''
+  $('#baseline').value=''
+  clearChanges()
+  updateUsage()
+}
+$('#flow').oninput=()=>$('#trace').textContent=''
+$('#flow').onsubmit=e=>{
+  e.preventDefault()
+  const out=$('#trace')
+  try{
+    const hits=tracePolicy(report,Object.fromEntries(new FormData(e.target)))
+    out.innerHTML=hits.length?'<h2>'+hits[0].action+' by record '+hits[0].index+'</h2>'+table(['Evaluation','#','Rule','Action','Source','Destination','Service'],hits.map((r,i)=>[i?'Later match':'First match',r.index,r.name,r.action,r.source,r.destination,serviceText(r)])):'No explicit match. Check the device default action.'
+  }catch(err){out.textContent=err.message}
+}
+function downloadCSV(content,name){
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}))
+  link.download=name+'.csv'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+}
+$('#csv').onclick=()=>downloadCSV(auditCSV(report),'firewall-review')
+function clearChanges(){
+  $('#changes').textContent=''
+  $('#downloadChanges').hidden=true
+  $('#downloadChanges').onclick=null
+}
+$('#baseline').onchange=clearChanges
+$('#compare').onclick=async()=>{
+  clearChanges()
+  const file=$('#baseline').files[0],current=report
+  try{
+    check(file,'Choose an earlier snapshot.')
+    check(file.size<=MAX_CONFIG_BYTES,'Snapshot exceeds 100 MB.')
+    const data=await file.text()
+    if(current!==report||file!==$('#baseline').files[0])return
+    const prior=await analyzeInput(data,standardProfile())
+    if(current!==report||file!==$('#baseline').files[0])return
+    const changes=comparePolicies(prior,report)
+    const rows=[]
+    for(const change of changes){
+      const {type,before,after,fields}=change,r=after||before
+      for(const key of fields||['position','name',...configKeys]){
+        rows.push([type,r.policy,r.id,r.name,key,before?.[key],after?.[key]])
+      }
+    }
+    const headers=['Change','Policy','ID','Rule','Field','Earlier','Current']
+    $('#changes').innerHTML='<h2>'+changes.length+' changed records</h2>'+table(headers,rows)
+    $('#downloadChanges').hidden=!rows.length
+    $('#downloadChanges').onclick=()=>downloadCSV(toCSV([headers,...rows]),'policy-changes')
+  }catch(err){$('#changes').textContent=err.message}
+}
+function renderGovernance(){
+  const rows=report.segmentation||[]
+  const cols=[...new Set(rows.map(e=>e.to))]
+  const sources=[...new Set(rows.map(e=>e.from))]
+  const legacy=!report.governance
+  $('#pairDetail').textContent=''
+  $('#editMatrix').onclick=()=>editProfiles(null,'#zoneList')
+  $('#pairs').textContent=legacy?'Reimport the original file to evaluate zone context.':'No zone pairs in this audit. Define pairs, save and reassess.'
+  if(rows.length){
+    const cell=(from,to)=>{
+      const i=rows.findIndex(e=>e.from===from&&e.to===to)
+      if(i<0)return '<td>—</td>'
+      const e=rows[i],tone=e.result==='Fail'?'r5':e.result==='Pass'?'r0':'r3'
+      return '<td><button data-pair="'+i+'">'+esc(zoneLimit(e))+'<br><i class="'+tone+'">'+esc(e.result)+'</i></button></td>'
+    }
+    $('#pairs').innerHTML='<div class="scroll"><table><thead><tr><th>From ↓ / To →</th>'+cols.map(z=>'<th>'+esc(z)+'</th>').join('')+'</tr></thead><tbody>'+
+      sources.map(z=>'<tr><td>'+esc(z)+'</td>'+cols.map(to=>cell(z,to)).join('')+'</tr>').join('')+'</tbody></table></div>'
+    for(const b of document.querySelectorAll('[data-pair]'))b.onclick=()=>{
+      const edge=rows[Number(b.dataset.pair)]
+      const detail=$('#pairDetail')
+      detail.textContent=zoneTitle(edge)+' · '+edge.missing+' unscoped allows'
+      for(const [label,records] of [['Matches',edge.records],['Violations',edge.violations],['Exceptions',edge.exceptions]]){
+        const btn=document.createElement('button')
+        btn.textContent=label+' ('+records.length+')'
+        btn.disabled=!records.length
+        btn.onclick=()=>drill({label:zoneTitle(edge)+' · '+label,records})
+        detail.append(btn)
+      }
+    }
+  }
+  $('#cleanupDays').onchange=renderCleanup
+  renderCleanup()
+  const headings=['Reference','Local test','Result','Evidence','Records']
+  const details=(report.governance?.evidence||[]).map(c=>[c.ref,c.criterion,c.result,c.detail,c.records.join(', ')])
+  $('#scopeNote').textContent=legacy?'Reassess this report to generate evidence.':report.governance.scope+' No certification implied.'+(report.governance.incomplete?' Incomplete coverage. Review excluded lines and skipped records.':'')
+  $('#evidenceRows').innerHTML=table(headings,details)
+  $('#exportEvidence').disabled=legacy
+  $('#exportEvidence').onclick=()=>downloadCSV(toCSV([['Source','Review UTC','Profile','Revision','Scope',...headings],
+    ...details.map(d=>[report.source,report.reviewDate,report.profile.name,report.revision,$('#scopeNote').textContent,...d])]),'compliance-evidence')
+}
+function renderCleanup(){
+  const headings=['#','Rule','Policy','Reason','Owner','Hits / window','Expires','Review action']
+  const candidates=cleanupRecords(report,+$('#cleanupDays').value)
+  $('#cleanupRows').innerHTML=table(headings,candidates)
+  $('#cleanupDrill').disabled=$('#exportCleanup').disabled=!candidates.length
+  $('#cleanupDrill').onclick=()=>drill({label:'Cleanup candidates',records:candidates.map(c=>c[0])})
+  $('#exportCleanup').onclick=()=>downloadCSV(toCSV([['Source','Review UTC','Skipped records',...headings],
+    ...candidates.map(c=>[report.source,report.reviewDate,report.warnings.length,...c])]),'cleanup-candidates')
+}
+window.onbeforeprint=()=>{
+  $('#paper').innerHTML='<h2>PolicyLens · '+report.reviewDate+' UTC</h2><p>'+esc(report.scope)+'</p>'+
+    report.rules.map(r=>'<article><b>#'+r.index+' · '+esc(r.name)+' · '+levels[r.rank]+'</b><p>'+esc([r.policy,r.from,r.to,r.source,r.destination,serviceText(r),r.action,r.location,r.relation,r.enabled==='no'?'Disabled':'Enabled'].join(' / '))+'</p>'+
+    [...r.findings,...(r.excepted||[])].map(f=>'<p><b>'+esc(f.reason?'Excepted through '+f.until+' ('+f.reason+') '+f.title:f.title)+'</b> — '+esc(f.detail)+'</p>').join('')+'</article>').join('')+
+    (report.device?'<h2>'+esc($('#benchmark').textContent)+'</h2>'+report.device.controls.map(c=>'<p>'+esc([c.id,c.title,c.result,c.evidence,c.expected].join(' · '))+'</p>').join(''):'')+
+    (report.governance?'<h2>Compliance evidence</h2><p>'+esc($('#scopeNote').textContent)+'</p>'+report.governance.evidence.map(c=>'<p>'+esc([c.ref,c.criterion,c.result,c.detail,c.records.join(', ')].join(' · '))+'</p>').join(''):'')+
+    '<h2>Coverage</h2>'+$('#checks').innerHTML
+}
+window.onafterprint=()=>$('#paper').textContent=''
+$('#print').onclick=()=>window.print()
+if(!document.documentElement.classList.contains('portal'))loadPolicy(sample,'Sample policy')

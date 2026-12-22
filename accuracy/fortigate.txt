@@ -1,0 +1,80 @@
+config firewall address
+    edit "Office"
+        set subnet 192.0.2.0 255.255.255.0
+    next
+    edit "Host"
+        set subnet 192.0.2.7 255.255.255.255
+    next
+    edit "Web"
+        set subnet 198.51.100.10 255.255.255.255
+    next
+end
+config firewall policy
+    edit 1
+        set name "Office"
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "Office"
+        set dstaddr "Web"
+        set schedule "always"
+        set service "HTTPS"
+        set action accept
+        set logtraffic all
+    next
+    edit 2
+        set name "Copy"
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "Office"
+        set dstaddr "Web"
+        set schedule "always"
+        set service "HTTPS"
+        set action accept
+        set logtraffic all
+    next
+    edit 3
+        set name "DenyHost"
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "Host"
+        set dstaddr "Web"
+        set schedule "always"
+        set service "HTTPS"
+        set action deny
+        set logtraffic all
+    next
+    edit 4
+        set name "Public"
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "all"
+        set dstaddr "Web"
+        set schedule "always"
+        set service "HTTPS"
+        set action accept
+        set logtraffic all
+    next
+    edit 5
+        set name "Inactive"
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "all"
+        set dstaddr "all"
+        set schedule "always"
+        set service "ALL"
+        set action accept
+        set logtraffic all
+        set status disable
+    next
+    edit 6
+        set name "Fallback"
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "all"
+        set dstaddr "all"
+        set schedule "always"
+        set service "ALL"
+        set action deny
+        set logtraffic all
+    next
+end

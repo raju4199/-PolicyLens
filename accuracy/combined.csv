@@ -1,0 +1,6 @@
+id,name,source,destination,protocol,port,action,logging
+101,First half,192.0.2.0/25,198.51.100.10,tcp,443,allow,yes
+102,Second half,192.0.2.128/25,198.51.100.10,tcp,443,allow,yes
+103,Whole subnet,192.0.2.0/24,198.51.100.10,tcp,443,deny,yes
+104,Same address range,192.0.2.0-192.0.2.255,198.51.100.10,tcp,443,allow,yes
+105,Fallback,any,any,any,any,deny,yes

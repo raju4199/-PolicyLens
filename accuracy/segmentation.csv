@@ -1,0 +1,7 @@
+id,name,from,to,source,destination,protocol,port,action,enabled,logging,hits,days,owner
+1,Block guest web,Guest,Servers,any,any,tcp,443,deny,yes,yes,22,90,Security
+2,Office web,Office,Servers,any,198.51.100.15,tcp,443,allow,yes,yes,1050,90,Web
+3,Web access,any,Servers,any,198.51.100.15,tcp,443,allow,yes,yes,10,90,Operations
+4,Temporary remote access,Guest,Servers,any,198.51.100.16,tcp,3389,allow,yes,no,0,120,Operations
+5,Old database access,Guest,Servers,any,198.51.100.17,tcp,5432,allow,no,yes,0,7,DBA
+6,Default block,any,any,any,any,any,any,deny,yes,yes,100,90,Security

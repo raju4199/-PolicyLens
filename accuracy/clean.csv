@@ -1,0 +1,4 @@
+id,name,source,destination,protocol,port,action,logging
+1,Office HTTPS,192.0.2.0/24,198.51.100.10,tcp,443,allow,yes
+2,DNS,192.0.2.0/24,198.51.100.11,udp,53,allow,yes
+3,Default,any,any,any,any,deny,yes

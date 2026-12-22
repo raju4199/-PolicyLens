@@ -1,0 +1,83 @@
+#config-version=FGT60F-7.4.3-FW-build0000:synthetic
+config system global
+    set admintimeout 25
+    set strong-crypto enable
+end
+config system interface
+    edit "lan"
+        set allowaccess ping https http
+    next
+end
+config system ntp
+    set ntpsync disable
+end
+config log syslogd setting
+    set status enable
+end
+config firewall address
+    edit "Office"
+        set subnet 192.0.2.0 255.255.255.0
+    next
+    edit "Quarantine"
+        set type iprange
+        set start-ip 192.0.2.11
+        set end-ip 192.0.2.20
+    next
+    edit "Web"
+        set subnet 198.51.100.10 255.255.255.255
+    next
+end
+config firewall addrgrp
+    edit "Filtered"
+        set member "Office"
+        set exclude enable
+        set exclude-member "Quarantine"
+    next
+    edit "Staff"
+        set member "Filtered"
+    next
+end
+config firewall service custom
+    edit "Extra ports"
+        set tcp-portrange 8080-8082
+        set udp-portrange 5353
+    next
+end
+config firewall service group
+    edit "Web ports"
+        set member "HTTPS" "Extra ports"
+    next
+    edit "Staff services"
+        set member "Web ports"
+    next
+end
+config firewall policy
+    edit 1
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "Staff"
+        set dstaddr "Web"
+        set action accept
+        set service "Staff services"
+        set schedule "always"
+        set logtraffic all
+    next
+    edit 2
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "Quarantine"
+        set dstaddr "Web"
+        set action accept
+        set service "HTTPS"
+        set schedule "always"
+    next
+    edit 3
+        set srcintf "lan"
+        set dstintf "dmz"
+        set srcaddr "Office"
+        set dstaddr "Web"
+        set action deny
+        set service "HTTPS"
+        set schedule "always"
+    next
+end

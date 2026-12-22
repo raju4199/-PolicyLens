@@ -1,0 +1,6 @@
+access-list LAB extended permit tcp 192.0.2.0 255.255.255.0 host 198.51.100.10 eq 443 log
+access-list LAB extended permit tcp 192.0.2.0 255.255.255.0 host 198.51.100.10 eq 443 log
+access-list LAB extended deny tcp host 192.0.2.7 host 198.51.100.10 eq 443 log
+access-list LAB extended permit tcp any host 198.51.100.10 eq 443 log
+access-list LAB extended permit ip any any log inactive
+access-list LAB extended deny ip any any log

@@ -1,0 +1,56 @@
+<security><rules>
+  <entry name="Office">
+    <from><member>lan</member></from>
+    <to><member>dmz</member></to>
+    <source><member>192.0.2.0/24</member></source>
+    <destination><member>198.51.100.10</member></destination>
+    <application><member>any</member></application>
+    <service><member>service-https</member></service>
+    <action>allow</action><disabled>no</disabled><log-end>yes</log-end>
+  </entry>
+  <entry name="Copy">
+    <from><member>lan</member></from>
+    <to><member>dmz</member></to>
+    <source><member>192.0.2.0/24</member></source>
+    <destination><member>198.51.100.10</member></destination>
+    <application><member>any</member></application>
+    <service><member>service-https</member></service>
+    <action>allow</action><disabled>no</disabled><log-end>yes</log-end>
+  </entry>
+  <entry name="DenyHost">
+    <from><member>lan</member></from>
+    <to><member>dmz</member></to>
+    <source><member>192.0.2.7</member></source>
+    <destination><member>198.51.100.10</member></destination>
+    <application><member>any</member></application>
+    <service><member>service-https</member></service>
+    <action>deny</action><disabled>no</disabled><log-end>yes</log-end>
+  </entry>
+  <entry name="Public">
+    <from><member>lan</member></from>
+    <to><member>dmz</member></to>
+    <source><member>any</member></source>
+    <destination><member>198.51.100.10</member></destination>
+    <application><member>any</member></application>
+    <service><member>service-https</member></service>
+    <action>allow</action><disabled>no</disabled><log-end>yes</log-end>
+  </entry>
+  <entry name="Inactive">
+    <from><member>lan</member></from>
+    <to><member>dmz</member></to>
+    <source><member>any</member></source>
+    <destination><member>any</member></destination>
+    <application><member>any</member></application>
+    <service><member>any</member></service>
+    <action>allow</action><disabled>yes</disabled><log-end>yes</log-end>
+  </entry>
+  <entry name="Fallback">
+    <from><member>lan</member></from>
+    <to><member>dmz</member></to>
+    <source><member>any</member></source>
+    <destination><member>any</member></destination>
+    <application><member>any</member></application>
+    <service><member>any</member></service>
+    <action>deny</action><disabled>no</disabled><log-end>yes</log-end>
+  </entry>
+</rules></security>
