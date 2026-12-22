@@ -2,7 +2,7 @@
 
 ## Docker Compose (recommended)
 
-Extract PolicyLens-Docker.zip and open a terminal in the directory containing compose.yaml. Use Docker Desktop in Linux container mode or Docker Engine with Compose v2 or newer on a Linux VM. The first build downloads Node 24 Alpine and OpenSSL. No host Node installation is needed.
+Clone the repository or extract the project ZIP and open a terminal in the directory containing compose.yaml. Use Docker Desktop in Linux container mode or Docker Engine with Compose v2 or newer on a Linux VM. The first build downloads Node 24 Alpine and OpenSSL. No host Node installation is needed.
 
 For local use the default URL is **https://127.0.0.1:8834**. For a VM, **before first launch**, create a file named `.env` beside compose.yaml. Substitute the VM's private management address for the example.
 
@@ -31,7 +31,7 @@ Save the generated password in a password manager. Only the account command disp
 | Reset password | `docker compose exec portal node server.cjs reset-user admin` |
 | Clear sessions after reset | `docker compose restart portal` |
 
-Compose stores the SQLite database and TLS key in the named portal-data volume. Do not use `docker compose down -v` unless you intend to erase the volume. For backup, stop the service, run `docker compose cp portal:/data/. ./private-backup` to an access-controlled location, then start it again. Keep backups outside the source repository. Docker starts the service after engine restarts unless it was stopped manually. The portal does not migrate data automatically from a previous standalone installation.
+Compose stores the SQLite database and TLS key in the named portal-data volume. Do not use `docker compose down -v` unless you intend to erase the volume. For backup, stop the service, run `docker compose cp portal:/data/. ../private-backup` to an access-controlled location, then start it again. Keep backups outside the source repository. Docker starts the service after engine restarts unless it was stopped manually. The portal does not migrate data automatically from a previous standalone installation.
 
 Static analysis runs in the browser. Saving sends sensitive report data to the VM. Use only sanitized configurations. Refer to the storage notes below for limitations.
 
@@ -39,7 +39,7 @@ Static analysis runs in the browser. Saving sends sensitive report data to the V
 
 Use a private management interface with a fixed IPv4 address. Prepare a systemd VM with OpenSSL, unzip and a system-wide Node.js 24 LTS installation accessible to service accounts. Verify that `sudo node --version` returns v24 or newer. No npm packages or database server are required. Restrict incoming TCP 8834 to trusted administrative clients. Choose a separate VM or port if another service already uses 8834.
 
-Extract **PolicyLens-Portal.zip** in a fresh directory. From that directory run the following with the VM's actual private address.
+Clone the repository or extract the project ZIP into a fresh directory. From that directory run the following with the VM's actual private address.
 
 ```bash
 hostname -I
@@ -95,4 +95,4 @@ node server.cjs reset-user admin
 
 ## Verification
 
-Run `node test.cjs` and `node portal-test.cjs` in the extracted directory. Optional Firefox integration tests use PLAYWRIGHT_CORE as described in README.md. The portal test uses a separate temporary data directory.
+Run `node test.cjs` and `node portal-test.cjs` in the extracted directory. Optional Firefox integration tests use PLAYWRIGHT_CORE as described in [the test instructions](USER_GUIDE.md#tests). The portal test uses a separate temporary data directory.

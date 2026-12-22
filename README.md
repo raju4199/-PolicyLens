@@ -1,103 +1,267 @@
-# PolicyLens firewall policy review
+# PolicyLens
 
-For the authenticated Docker portal run `docker compose up -d --build --wait` and create your first account with `docker compose exec portal node server.cjs add-user admin`. Open https://127.0.0.1:8834. For VM address setup, certificate verification, storage and alternative installation methods see [Deployment](DEPLOY.md). The instructions below describe standalone mode.
+**Firewall configuration review and rule analysis for security teams.** Import an ordered IPv4 policy, inspect the rules behind a finding, compare changes and save a review for follow-up. PolicyLens can run on a laptop or a private VM. It does not push changes to a firewall.
 
-Open **index.html** in a modern browser. The dashboard starts with sample data. Select **Import rules**, choose a UTF-8 file or paste text, and select **Analyze rules**. The source line shows the current input. If an import fails, the previous review stays on screen.
+[Install with Docker](#install-with-docker) · [Configure a VM](#configure-a-vm) · [Reset a password](#reset-a-password) · [First audit](#run-your-first-audit) · [Troubleshooting](#troubleshooting) · [User guide](USER_GUIDE.md)
 
-Select a row to read the evidence and recommendations. Search by name, address, policy, port or finding. Severity filters use each rule's highest priority. The order and overlap count can include rules also counted under High or Critical. Expand **Configuration checks and coverage** for skipped records, missing explicit catch-all denies and unknown logging settings. **Export JSON** saves the full review including skipped-record warnings, regardless of filters.
+![PolicyLens reviewing the nine-rule sample. The selected temporary access rule allows all sources, destinations and services.](docs/policy-review.png)
 
-Standalone processing runs locally. Use sanitized policy sections without credentials. Reports include addresses and policy names. Treat them as sensitive. The app makes no device changes.
+## What you can review
 
-## Rule management
+- Find broad access, duplicate matches, redundant rules and rules covered by a combination of earlier entries.
+- Define approved zone-to-zone traffic, custom checks, severities and expiring exceptions.
+- Compare snapshots, review observed traffic, and simulate a connection across manually defined hops.
+- Map rules to business applications, request an independent review and validate an approved change against a later snapshot.
+- Export CSV, JSON or printable reports with evidence for selected security controls.
 
-### Portal workspace
+PolicyLens accepts **CSV, FortiGate CLI, Cisco ASA extended ACLs and PAN-OS security XML** within [documented parser limits](USER_GUIDE.md#input-formats). Always compare the analyzed count with your export. Unsupported conditions can change the result. Evidence mappings support manual assessments and do not certify compliance.
 
-Sign in to the Docker or Node portal for the sidebar. Opening index.html directly retains the offline analyzer. Open a report or use Explore sample for analysis views. Save it first for inventory, application links, routing scenarios or approvals.
+## Choose an installation
 
-- **Device inventory and Applications** link named devices, sites, models, services and owners to specific saved snapshots. Application record numbers refer to the first column in the rule explorer. Links are manual. Deleting an audit can leave unresolved links.
-- **Object analysis** lists imported FortiGate object definitions, nesting, cyclic or depth-limited dependencies and counts of resolved active and disabled policy references. Always check NAT, VPN and skipped sections separately.
-- **Traffic logs** accepts the CSV rule headers with individual IPv4 hosts, a single destination port, protocol and observed action per row. Include exact policy and zone names for scoped rules. Try accuracy/traffic-log.csv against the demo. Expect two matching HTTPS observations and one disagreement on RDP. Results show observed tuples for review. The logs stay in the browser. An incomplete observation window cannot justify removing access.
-- **Network topology** shows configured logical zone connections. **NAT & paths** chains up to 20 saved snapshots. Enter one packet and manually specify each hop's policy, zones, optional host or port translations and whether to match before or after translation. The model stops on deny or unknown. It cannot discover routes, bind VPNs or infer dynamic translations.
-- **Policy governance** provides recertification, disable, deny and enable-logging requests. Select a saved report and record, preview the impact and submit for a different reviewer. After approval, the author can export a machine-readable plan and generate a proposed snapshot with recalculated findings. After a separately authorized implementation, save a new audit and select it for validation. The workflow compares the targeted stable ID, policy, match fields, action, enabled state and logging. Verify device identity separately. Snapshot validation does not prove a live deployment.
-- **Reports** offers an executive summary, technical exports, remediation and compliance CSVs, printing and PDF through the browser. **Frameworks** can combine several evidence mappings and private custom controls in a CSV. Specify a CDE zone to scope PCI inbound and outbound observations. Results apply to individual tests only.
-
-The crosswalk contains selected supporting references to [PCI DSS](https://www.pcisecuritystandards.org/document_library/), [ISO/IEC 27001](https://www.iso.org/standard/27001), [NIST 800-171 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-171r3.pdf), [CIS FortiGate 7.4.x v1.0.1](https://www.tenable.com/audits/items/CIS_FortiGate_7.4.x_v1.0.1_L1.audit%3A29deab13365eac06f1ef5aea138acc56) and [DISA Firewall SRG](https://www.stigviewer.com/stigs/firewall_security_requirements_guide/2024-12-04/finding/V-206694). Verify each mapping against the edition and audit scope in use. Run `node workspace-test.cjs` for simulations and mocked integrations. See [DEPLOY.md](DEPLOY.md) for roles and connector setup.
-
-### Segmentation, risk and cleanup
-
-Use **Rule management → Zone matrix** to define up to 100 directed zone pairs per profile. Choose Deny, Allow, TCP or UDP. A TCP or UDP requirement allows only the specified destination ports on that protocol. Add the reverse direction separately if required. These tests use the remaining first-match traffic after earlier policies in the same rule list. They require explicit from/to values. In CSV, a literal any is a wildcard, while blank or missing zone columns provide insufficient evidence. ASA ACL names alone do not identify interfaces. Older reports without zone metadata need reimport.
-
-Unlisted pairs remain unassessed. A matrix pass is limited to the modeled allow traffic for the named pair. No observed allow does not establish a default deny. An approved finding remains visible for exception review. Select a matrix cell to inspect matching rules, violations or exceptions.
-
-**Rule management → Risk library** provides ten optional templates. Each becomes an editable custom check. These look at configured service exposure, including shadowed rules. A port number is only a hint about the service. Review actual application, direction and reachability before changing access.
-
-The **Cleanup** tab groups configured checks for redundant, duplicate, shadowed, expired, disabled and zero-hit rules. Each row is a reason for review. The observation window must satisfy both the profile minimum and the cleanup filter. No traffic counters are inferred. Export the queue to CSV and verify logging, owner approval, counter resets, seasonal use and disaster recovery paths before any changes.
-
-**Compliance** produces a limited evidence crosswalk to [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final). The checks reference [AC-4](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-4/) for directed flows, [AU-2](https://csf.tools/reference/nist-sp-800-53/r5/au/au-2/) for event logging evidence and [SC-7(5)](https://csf.tools/reference/nist-sp-800-53/r5/sc/sc-7/sc-7-5/) for explicit fallback rules. A result applies only to the local test named in the report. The checks cannot certify a framework, verify event delivery, establish business authorization or resolve device defaults. Local FortiOS checks remain separate. Export evidence to CSV or use Print / PDF.
-
-For a worked example import **accuracy/segmentation-profile.json** using the profile editor, save and activate it, then load **accuracy/segmentation.csv** as a new audit. See accuracy/EXPECTED.md for known answers.
-
-Open **Rule management** from My audits or a review. The portal stores up to 20 organization profiles per account in SQLite. Profiles are private to the account. Export a profile as JSON to transfer it to a different account. Standalone mode retains edits in memory until reload.
-
-1. Choose **New baseline** for defaults or **Clone** for a copy without exceptions. Replace the name with the client or organization. Choose one profile per device when exceptions must be device-specific.
-2. Adjust the sensitive TCP port list (for example 22,443,3389,8000-8090) and minimum days for zero-hit findings. Review built-in toggles and severities. The three optional data quality findings are disabled initially. Missing global deny appears in coverage and JSON, separately from the per-rule severity totals.
-3. Under **Custom checks**, add a finding title, action, protocol, source, destination, ports, optional policy and zone filters, severity and recommendation. Conditions are combined with AND. Use * for no filter. Address value any requires an unrestricted rule address. An IPv4 or CIDR matches any intersection, including broader rules. Protocol and port filters include broader services. Policy and zone fields are exact, case-sensitive labels. Custom checks examine configured enabled rules, including shadowed ones. They do not prove traffic reachability. The limit is 50 custom checks per profile.
-4. Choose **Save and activate**. All drafts in the editor are saved together. Each save increments the account library revision. Existing audits retain their original profile snapshot. **Reassess** creates an unsaved review from the normalized records with the active profile and today's UTC date. Reimport the original file to retry skipped records.
-5. In the rule details choose **Except** for a specific finding. Add justification and an inclusive UTC expiry. Save and reassess. The exception applies to that profile, check and matching rule attributes across imports, including other devices using the same profile. Editing the rule match or changing the check severity requires renewed approval. Exceptions remain visible in rule details, audit checks and reports. Expired entries stop suppressing findings. Remove them in the profile editor. Exceptions never alter device rules or simulated traffic.
-
-Treat exported profiles as sensitive. They can contain IP addresses, organization names, approvals and rule identifiers. Review imported settings before activation. A Clear result can reflect disabled checks or approved exceptions. Check the profile, coverage and skipped records before relying on it.
-
-### Reproducible profile test
-
-Clone Standard, name it Lab, add 443 to the sensitive TCP ports and mark PL-005 Critical. Disable PL-002. Save and run the demo. Record 1 should be Critical for TCP 443. Except that finding, save and reassess. Record 1 should have no remaining active finding, with the exception visible. The traffic test should still allow HTTPS to 10.20.1.5. Reactivate Standard and reassess to restore the original result.
-
-## Input formats
-
-Use up to 100 MB and 100,000 records in evaluation order. Large, heavily overlapping policies can still hit exact-comparison safety limits. Saved audit JSON is limited to 256 MB. The analyzer detects the format automatically.
-
-- **CSV** follows [sample.csv](sample.csv). Required columns are source, destination, protocol, port and action. Optional columns are id, name, policy, from, to, enabled, logging, hits, days, owner and expires. Use one IPv4 address, an inclusive IPv4 range such as 192.0.2.1-192.0.2.15, an aligned CIDR network or any per address. Destination port accepts any or a TCP/UDP number or inclusive range such as 8000-8080. Protocol accepts tcp, udp, icmp or any. Action accepts allow or deny. Use yes or no for enabled and logging. Omitted enabled defaults to yes. Omitted logging is unknown. Use policy for independent lists, and from and to for zone names (default any).
-- **FortiGate** accepts one VDOM with a single config firewall policy section. Include address, addrgrp, service custom and service group definitions. Supported cases include subnets, IPv4 ranges, nested address and service groups, address exclusions, policy address negation, custom TCP/UDP destination ranges, and multiple members. One incoming and one outgoing interface and the always schedule are required. Built-ins include ALL, HTTP, HTTPS, SSH, FTP, SMTP, TELNET, RDP and DNS. Verify device-specific service definitions. Unsupported match qualifiers, unresolved references, cycles, FQDNs and dynamic objects cannot be safely expanded. Affected policies are skipped with diagnostics. The analyzer limits each policy to 4,096 normalized regions and rejects comparisons exceeding its work budget.
-- **Cisco ASA** accepts access-list NAME extended permit/deny lines with ip, tcp, udp or icmp, IPv4 host, network with subnet mask, any or any4 and optional destination eq or range. Separate ACL names are independent. Input order controls evaluation even if line numbers are present. Object groups, source ports and time ranges are unsupported. Only access-list lines are considered.
-- **Palo Alto PAN-OS** accepts one security rules section or a rules XML root with entry elements. Use single from, to, source, destination, application and service members. Application must be any. Services supported are any, service-http and service-https using standard ports. Use literal IPv4 addresses or any. Named objects, application-default, specific applications and multiple rulebases are unsupported.
-
-## Try the audit workflows
-
-1. Open **Audit checks** and select **Missing owner** to see the affected enabled rules. Use **Show all rules** to clear this filter. These checks are local review criteria and provide no formal compliance certification.
-2. Under **Rule usage**, set the minimum to 90 days and choose **Zero hits**. The sample lists records 2 and 5. Enter a nonnegative integer hit count and its positive observation period in days together. Leave both blank for unknown activity. An observation of 180 days stays a 180-day total even with a 90-day minimum. Check counter resets and maintenance windows before requesting removal. Optional owner is free text. Optional expires is a YYYY-MM-DD date valid through that UTC day. Expiry flags records for review without changing the modeled action.
-3. In **Traffic test**, try 10.30.0.8 to 10.20.2.4 over TCP port 3389. Record 2 allows the connection before the deny at record 3. Specify exact zone names for scoped policies. The test evaluates one ordered policy with no routing or NAT model. An unmatched flow has unknown disposition.
-4. In **Changes**, choose [baseline.csv](baseline.csv) as the earlier file with the sample loaded. Look for a modified remote desktop rule, added temporary access and a shifted default block. Matching uses policy plus CSV or FortiGate ID, PAN-OS name, or a fallback tuple of addresses, zones, protocol and port. A changed fallback tuple appears as removal and addition. Duplicate keys stop comparison. Activity counters are excluded. Each position is relative to one policy. Only normalized fields are compared. Neither traffic checks nor comparisons run when parsing reports skipped records.
-5. **Export CSV** includes each finding and all reviewed rules. **Print / PDF** prints the entire policy review using the browser print dialog. **Export changes** saves the comparison separately. Protect all exports like the source configuration.
-
-## Product research and scope
-
-| Reference workflow | PolicyLens implementation | Outside this version |
+| Use case | Installation | Default address |
 | --- | --- | --- |
-| [FireMon usage controls](https://docs.firemon.com/feature/Content/ADMINISTRATION/COMPLIANCE/Controls/Types/Rule_Usage.htm) and [ManageEngine usage reports](https://www.manageengine.com/products/firewall/help/inventory-used-rules.html) | Review exported counters, ownership and expiry | Log collection, live monitoring and approval routing |
-| [Tufin SecureTrack+](https://www.tufin.com/tufin-orchestration-suite/securetrack) | Compare two manually supplied exports and inspect changed fields | Automatic revision collection and attribution |
-| [AlgoSec traffic simulation](https://techdocs.algosec.com/en/asms/a30.10/PDFs/FirewallAnalyzer-UserGuide.pdf#page=162) | Evaluate a single IPv4 flow in one policy | End-to-end network paths and topology discovery |
+| Full portal on your computer | [Docker Compose](#install-with-docker) | [https://127.0.0.1:8834](https://127.0.0.1:8834) |
+| Shared portal on a private VM | [Docker with a management IP](#configure-a-vm) | `https://<VM-IP>:8834` |
+| Linux service without Docker | [Ubuntu or Debian with systemd](#linux-without-docker) | `https://<VM-IP>:8834` |
+| Windows preview without Docker | [Windows launcher](#windows-without-docker) | [http://127.0.0.1:8834](http://127.0.0.1:8834) |
+| Offline review without accounts or saved history | Open [index.html](index.html) from the extracted project folder | Local file |
 
-## Interpreting the review
+**Already installed?** Start the existing portal and use your existing account. Each installation uses a separate database. Running the Windows launcher will not reset a Docker account.
 
-For each ordered IPv4 rule, PolicyLens subtracts preceding first-match regions across source, destination, protocol, destination port and the two zone dimensions within a policy. A union of earlier rules can cover a later rule. Evidence lists only entries that actually claim part of the later match. Mixed-action coverage is flagged under Shadowed rule. The relationship field distinguishes broader later exceptions (Generalized) from other conflicting overlaps (Correlated). Match redundancy does not establish that logging, inspection or other effects are interchangeable. No device changes are made.
+## Install with Docker
 
-Critical marks any-to-any allows across all protocols within a scope. High includes conflicting shadowed rules, unrestricted services and selected sensitive TCP ports from any source. Medium includes broad address matches and overlap concerns. Low marks explicit logging gaps. These priorities are heuristics for manual review.
+### 1. Get the project
 
-Only supported policy records are evaluated. Check record counts against the original export. Unsupported sections and non-policy settings may be ignored. An incomplete review can produce false positives or miss issues. Verify implicit defaults, interface bindings, zone reachability, NAT, schedules, object definitions, inspection profiles, device management settings and business requirements separately. An any source does not establish internet exposure. A missing explicit deny may be covered by device defaults.
+Install [Docker Desktop](https://docs.docker.com/desktop/) in Linux container mode or [Docker Engine](https://docs.docker.com/engine/install/) with the [Compose plugin](https://docs.docker.com/compose/install/linux/). Start Docker. The first build downloads the base image and OpenSSL. Node.js and SQLite are included in the image.
 
-## Tests
+Use Git to clone the project into a directory named `PolicyLens`. The repository name on GitHub starts with a hyphen.
 
-Run `node test.cjs` for core regression tests. To include Firefox tests, set PLAYWRIGHT_CORE to the path of an installed playwright-core package with its matching Firefox binary available.
+```sh
+git clone https://github.com/raju4199/-PolicyLens.git PolicyLens
+cd PolicyLens
+docker version
+docker compose version
+```
 
-## References
+Alternatively, [download the source ZIP](https://github.com/raju4199/-PolicyLens/archive/refs/heads/main.zip), extract it and open a terminal in the folder containing `compose.yaml`. Run all Compose commands from that folder.
 
-[NIST firewall policy guidance](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-41r1.pdf) · [FortiGate firewall policies](https://docs.fortinet.com/document/fortigate/7.6.3/administration-guide/656084/firewall-policy) · [Cisco ASA ACL reference](https://www.cisco.com/c/en/us/td/docs/security/asa/asa-cli-reference/A-H/asa-command-ref-A-H/aa-ac-commands.html) · [PAN-OS security policy order](https://docs.paloaltonetworks.com/ngfw/help/11-2/policies/policies-security/security-policy-overview)
+### 2. Choose where the portal listens
 
-## Accuracy and device evidence
+For local use, no configuration file is needed. Docker publishes the portal on the loopback address. For a shared VM, [configure the management IP](#configure-a-vm) **before the first start** so the generated certificate includes that IP.
 
-Open [combined.csv](accuracy/combined.csv). Record 3 must identify both earlier /25 records, while record 4 is redundant. The [nested FortiGate example](accuracy/nested-fortigate.txt) also exercises TCP and UDP groups, object lines, an excluded address range and the Device checks tab. JSON preserves rule evidence and device assessments. Rule CSV includes coverage relationships, provenance and confidence. Print includes device controls.
+### 3. Start and verify
 
-**Modeled** indicates evidence within the supported ordered IPv4 projection. **Provisional** means skipped policy records may affect conclusions. Neither implies live reachability. Configured access findings describe the configured match, even if earlier rules exclude part of it. CLI coverage lists line numbers outside policy parsing, including sections independently evaluated by device checks. This is not complete device coverage. XML scope is restricted to a selected security rulebase. No external DNS or directory queries run. Sanitize exports before importing. Policy labels, names and network information are retained in saved reports.
+```sh
+docker compose config -q
+docker compose up -d --build --wait
+docker compose ps
+docker compose logs --tail 20 portal
+```
 
-PolicyLens FortiOS 7.4 local baseline v1 requires a recognized 7.4.x config-version header in a single-VDOM policy export. It evaluates explicit timeout, strong-crypto, NTP, primary syslog, management protocol and SNMP community settings, and records when manual validation of custom NTP endpoints is needed. The 15-minute timeout is a local threshold. Unsupported versions, missing evidence and unmodeled defaults are marked Unable to Determine. These are local checks, not a CIS assessment. References include [Fortinet idle timeout](https://docs.fortinet.com/document/fortigate/7.4.2/administration-guide/215451/setting-the-idle-timeout-time), [NTP](https://docs.fortinet.com/document/fortigate/7.4.2/cli-reference/112620) and [syslog](https://docs.fortinet.com/document/fortigate/7.4.2/cli-reference/414620/config-log-syslogd-setting).
+Look for `healthy` in the status and `Certificate SHA-256` in the logs. The [local health endpoint](https://127.0.0.1:8834/health) returns `{"ok":true}` when the service is running.
 
-Run **node accuracy/sets.cjs** to compare 200 seeded synthetic rule lists over a small exhaustively enumerated TCP/UDP packet universe. The independent reference uses direct field comparisons. It checks first-match decisions, effective blockers and precision/recall for four relationships. It does not validate vendor parsing or device parity. Run **node accuracy/check.cjs** with Firefox and PLAYWRIGHT_CORE for browser imports.
+### 4. Create the first administrator
+
+Run this **once on a new Docker installation**.
+
+```sh
+docker compose exec portal node server.cjs add-user admin
+```
+
+There is no shared default password. The command prints a generated password once. Store it in a password manager. If the account already exists, [reset its password](#reset-a-password) only if needed.
+
+### 5. Sign in
+
+Open [https://127.0.0.1:8834](https://127.0.0.1:8834) on the Docker host, or use the configured VM address. [Verify the HTTPS certificate](#verify-the-https-certificate) before entering your credentials. Enter `admin` and the generated password.
+
+<img src="docs/sign-in.png" alt="PolicyLens sign-in screen with username and password fields" width="480">
+
+## Configure a VM
+
+Pick a fixed IPv4 address assigned to the VM's private management interface. Restrict incoming access to trusted administrative clients at the upstream firewall or VM network. Do not publish the portal on the public internet.
+
+Create a file named `.env` beside `compose.yaml`. Replace the example address with your VM's actual address.
+
+```ini
+POLICYLENS_IP=192.168.56.20
+POLICYLENS_PORT=8834
+```
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `POLICYLENS_IP` | `127.0.0.1` | IPv4 address on the Docker host |
+| `POLICYLENS_PORT` | `8834` | Published host port. Set it to `9443` if 8834 is occupied. |
+
+Apply the configuration with `docker compose up -d --build --wait`. A plain restart does not apply changes to these settings. With the example above, open **https://192.168.56.20:8834** from a trusted workstation. Continue with [administrator setup](#4-create-the-first-administrator) on a fresh installation.
+
+### Verify the HTTPS certificate
+
+The portal generates a self-signed certificate valid for one year. Your browser may display **Not secure** because it does not trust the issuer.
+
+1. Run `docker compose logs --tail 20 portal` on the trusted Docker host.
+2. Open the browser's certificate details and compare the **SHA-256 certificate fingerprint** with the value from the host. Confirm the IP address and validity dates as well.
+3. If they do not match, stop and investigate. For shared deployments, use a certificate issued by your organization's trusted CA.
+
+The certificate persists across restarts. Changing the management IP does not regenerate it. Replace the matching `/data/server.crt` and `/data/server.key` together. Include the management IP and `127.0.0.1` in the certificate's subject alternative names for the Docker health check. Keep the key private and readable by the container's `node` user. Restart the portal and verify the new fingerprint.
+
+## Accounts and permissions
+
+Administrators can open **Administration** in the sidebar, enter a username, select a role and choose **Create account**. Save the displayed password immediately and deliver it privately. Usernames are case-sensitive and accept 2–40 letters, digits, dots, underscores or hyphens.
+
+| Role | Permissions |
+| --- | --- |
+| Viewer | Read personal saved data and analyze locally. Cannot write to server storage. |
+| Analyst | Save audits, manage personal profiles and submit change requests. |
+| Reviewer | Analyst capabilities plus decisions on other users' requests. |
+| Admin | Reviewer capabilities plus account management, review interval settings and configured connectors. |
+
+Saved audits and profiles belong to individual accounts. Submitting a request shares a rule snapshot, audit label, requester and justification with reviewers and administrators. Nobody can approve their own request. Changing a role ends that user's active sessions.
+
+To create an analyst from the Docker host, replace `auditor` with the desired username.
+
+```sh
+docker compose exec portal node server.cjs add-user auditor
+```
+
+### Reset a password
+
+For a Docker account, open a terminal on the Docker host in the project folder. Start the service if it is stopped. Replace `admin` with the exact username to reset a different account.
+
+```sh
+docker compose up -d --wait
+docker compose exec portal node server.cjs reset-user admin
+```
+
+**Save the new password before closing the terminal.** The old password stops working for new sign-ins. The reset keeps the account, role, saved reports and profiles. Existing browser sessions remain active until they expire or the portal restarts.
+
+Ask other users to save their work, then clear all active sessions and sign in again.
+
+```sh
+docker compose restart portal
+docker compose ps
+```
+
+The reset command generates a new password. It cannot display the old one. Never delete the database or volume to recover a password.
+
+### Recover administrator access
+
+If a known account exists but no administrator can sign in, an authorized Docker host operator can grant that account the administrator role. Replace `auditor` with the intended account.
+
+```sh
+docker compose exec portal node server.cjs grant-admin auditor
+docker compose restart portal
+```
+
+Granting the role leaves the password unchanged. Use the reset procedure above if the password is also lost.
+
+## Run your first audit
+
+1. Sign in and choose **Explore sample** with the **Standard** profile active.
+2. Confirm **9 analyzed rules**, **1 critical**, **4 high** and **3 order & overlap**. These counts overlap.
+3. Select record 8, **Temporary access**, and inspect why the unrestricted allow hides record 9.
+4. Enter a name, choose **Save audit**, then reopen it from **My audits** to verify persistence.
+5. For your own file, choose **New audit**, select a sanitized export and click **Analyze rules**. Review skipped records and coverage before interpreting the results.
+
+To customize checks, open **Audit profiles** or **Rule management**, clone Standard, edit the ports, severities or zone matrix and choose **Save and activate**. Choose **Reassess** to apply the profile to an existing review. Save the new result separately.
+
+[Sample CSV](sample.csv) · [Expected results](accuracy/EXPECTED.md) · [User guide](USER_GUIDE.md) · [Optional integrations](DEPLOY.md#optional-https-integrations)
+
+## Daily operations and updates
+
+| Task | Command |
+| --- | --- |
+| Check the portal | `docker compose ps` |
+| Follow logs | `docker compose logs -f portal` |
+| Stop while retaining data | `docker compose stop` |
+| Start again | `docker compose up -d --wait` |
+| Restart and end all sessions | `docker compose restart portal` |
+
+### Back up and restore
+
+Docker stores the SQLite database and TLS key in the `portal-data` volume at `/data`. Treat the backup as sensitive. Use a new, private destination outside the repository. Schedule downtime and ask everyone to save their work first.
+
+```sh
+docker compose stop portal
+docker compose cp portal:/data/. ../policylens-backup
+docker compose start portal
+docker compose ps
+```
+
+Check the backup for `portal.sqlite`, `server.crt` and `server.key`. Protect the separate `.env` file as well. **Do not run `docker compose down -v`** during upgrades or recovery. It can remove the data volume.
+
+To restore, use a **fresh, isolated Docker host** with the matching project version and an empty volume. Put the backup next to the project folder. The following commands copy only the backed-up database into a new volume and preserve the new host's certificate. Verify permissions and the fingerprint before sign-in.
+
+```sh
+docker compose build portal
+docker compose run --rm --no-deps -v ../policylens-backup:/restore:ro portal node -e "const fs=require('node:fs');fs.copyFileSync('/restore/portal.sqlite','/data/portal.sqlite',fs.constants.COPYFILE_EXCL)"
+docker compose up -d --wait
+docker compose ps
+```
+
+The copy refuses to overwrite an existing database. Ensure the container's `node` user can read the backup. Check that a known saved audit reopens before switching users to the restored instance. Accounts and passwords reflect the backup date.
+
+### Update an existing installation
+
+Back up first. For a Git checkout, run the following from the project folder.
+
+```sh
+git pull --ff-only
+docker compose up -d --build --wait
+docker compose ps
+```
+
+For a ZIP installation, extract the updated source, bring over your private `.env` if used and rebuild with the same Compose project and volume. Confirm your existing audit history before creating any new accounts.
+
+## Linux without Docker
+
+Use Ubuntu or Debian with systemd, OpenSSL and a system-wide [Node.js 24](https://nodejs.org/en/download) installation accessible to service accounts. From the extracted project directory, verify Node and replace the example management IP.
+
+```bash
+sudo node --version
+hostname -I
+sudo bash install.sh 192.168.56.20
+sudo systemctl status policylens
+```
+
+The first installation prints the admin credentials and certificate fingerprint. Open the HTTPS address printed by the installer. The service starts on boot. Files live in `/opt/policylens`, data in `/var/lib/policylens` and TLS files in `/etc/policylens`.
+
+To reset the administrator password, run the command as the service account using the same data directory. Save the generated password and restart the service.
+
+```bash
+sudo -u policylens env POLICYLENS_DATA=/var/lib/policylens node /opt/policylens/server.cjs reset-user admin
+sudo systemctl restart policylens
+```
+
+Use `sudo journalctl -u policylens -n 50 --no-pager` to inspect startup errors.
+
+## Windows without Docker
+
+Install [Node.js 24](https://nodejs.org/en/download), extract the project and double-click **Start-PolicyLens.cmd**. Save the generated admin password on first launch. Press a key, leave the window open and visit [http://127.0.0.1:8834](http://127.0.0.1:8834). This preview uses local HTTP. Stop any other service using the same port first.
+
+To reset the password, stop the launcher with **Ctrl+C**. Open PowerShell in the project folder under the same Windows account.
+
+```powershell
+$env:POLICYLENS_DATA = Join-Path $env:LOCALAPPDATA 'PolicyLens'
+node server.cjs reset-user admin
+```
+
+Save the new password and reopen **Start-PolicyLens.cmd**. This command targets the Windows preview database only.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Docker cannot connect | Start Docker Desktop or the Docker Engine service. Verify that `docker version` shows a server. |
+| Compose cannot find a configuration file | Open the directory containing `compose.yaml`. |
+| Port already in use | Change `POLICYLENS_PORT` in `.env`, recreate the container and open the new port. |
+| Browser shows Not secure | [Verify the certificate](#verify-the-https-certificate) and use a trusted CA for shared access. |
+| Incorrect username or password | Check the username's case, deployment type and database. Use the matching reset command. |
+| Check username and command | `add-user` requires a new name. `reset-user` requires an existing one. |
+| Too many sign-in attempts | Wait five minutes after repeated failures from the same IP. |
+| Session expired | Sign in again. Sessions expire after 30 minutes without authenticated API activity. Save before long reviews. |
+| Missing sidebar or history | Verify you opened the portal URL rather than the standalone HTML file. Confirm the same account and data volume. |
+| Remote workstation cannot connect | Check the VM management address, certificate, published port and network access rules. Loopback on a workstation points to that workstation. |
+
+## Data handling
+
+Policy analysis runs in the browser. **Save audit** sends the report, including rule details and evidence, to the portal. Remove passwords, keys and other secrets from exports before importing. Keep reports, backups, private keys and connector tokens out of Git. Use [the deployment guide](DEPLOY.md) for connector settings and [the user guide](USER_GUIDE.md) for supported scenarios and tests.
