@@ -5,6 +5,7 @@ async function test(){
   const browser=await require(process.env.PLAYWRIGHT_CORE||'playwright-core').firefox.launch()
   try{
     const page=await browser.newPage()
+    page.setDefaultTimeout(7000)
     await page.goto(pathToFileURL(path.resolve(__dirname,'../index.html')).href)
     for(const file of ['../sample.csv','clean.csv','incomplete.csv','cisco-asa.txt','fortigate.txt','pan-os.xml','combined.csv','nested-fortigate.txt']){
       await page.click('#import')
@@ -42,6 +43,7 @@ async function test(){
     }
     await page.click('#openChecklist')
     page.on('dialog',dialog=>dialog.accept())
+    await page.click('#catalogImport summary')
     await page.setInputFiles('#packFile',path.resolve(__dirname,'device-checklist.json'))
     await page.click('#packLoad')
     await page.waitForSelector('#packWork',{timeout:3000})
@@ -65,6 +67,37 @@ async function test(){
       else assert.deepEqual(states.slice(0,5),['Pass','Fail','Fail','Fail','Pass'])
     }
     console.log('PASS benchmark UI, XCCDF inventory and PAN-OS settings')
+    await page.selectOption('#catalogSource','PolicyLens · automated')
+    await page.selectOption('#catalogChoice',{index:1})
+    await page.click('#catalogApply')
+    assert.match(await page.innerText('#packCounts'),/2 imported controls .*Pass 1 .*Fail 1/)
+    await page.selectOption('#catalogSource','CIS · publisher downloads')
+    assert.equal(await page.getAttribute('#catalogLink','href'),'https://www.cisecurity.org/benchmark/fortinet')
+    assert.equal(await page.isVisible('#catalogApply'),false)
+    await page.selectOption('#catalogSource','NIST SP 800-53 · manual')
+    assert.equal(await page.locator('#catalogChoice option').count(),20)
+    await page.click('#catalogApply')
+    assert.match(await page.innerText('#packCounts'),/Unable to Determine 131/)
+    assert.equal(await page.evaluate(()=>report.device.checklist.controls[0].id),'AC-1')
+    await page.selectOption('#manualControl',String(await page.evaluate(()=>report.device.checklist.controls.findIndex(c=>c.id==='AC-4'))))
+    assert.match(await page.innerText('#manualContext'),/Related observations only/)
+    assert.equal(await page.evaluate(()=>publicCatalog.reduce((n,p)=>n+unpackChecklist(JSON.stringify({vendor:report.device.vendor,family:report.device.family,title:p.title,version:p.version,controls:p.entries.map(([id,title])=>({id,title}))}),report.device).controls.length,0)),1260)
+    for(const [filename,count] of [['cisco-asa.txt',4],['pan-os.xml',3],['clean.csv',0]]){
+      await page.click('#import')
+      await page.setInputFiles('dialog input',path.resolve(__dirname,filename))
+      await page.click('#run')
+      await page.click('[data-view="evidence"]')
+      if(count){
+        await page.selectOption('#catalogSource','DISA STIG · manual')
+        assert.equal(await page.locator('#catalogChoice option').count(),count)
+      }else{
+        assert.doesNotMatch(await page.innerText('#catalogSource'),/DISA/)
+        await page.selectOption('#catalogSource','NIST SP 800-53 · manual')
+      }
+      await page.click('#catalogApply')
+      assert.ok(await page.evaluate(()=>report.device.checklist.controls.every(c=>!c.checks.length)))
+    }
+    console.log('PASS offline publisher selection, manual controls and OS filtering')
   }finally{await browser.close()}
 }
 test()

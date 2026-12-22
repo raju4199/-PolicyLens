@@ -28,7 +28,7 @@ const expiry=setInterval(()=>{
 },60000)
 expiry.unref()
 const types={html:'text/html',js:'application/javascript',css:'text/css',csv:'text/csv',md:'text/plain'}
-const allowed='analysis-worker.js index.html audit.css app.js engine.js sets.js device.js fortigate.js library.js governance.js profiles.js review.js audit.js views.js portal.js workspace.js workflows.js workspace.css portal.css DEPLOY.md README.md sample.csv baseline.csv'.split(' ')
+const allowed='analysis-worker.js index.html audit.css app.js engine.js sets.js public-catalog.js device.js fortigate.js library.js governance.js profiles.js review.js audit.js views.js portal.js workspace.js workflows.js workspace.css portal.css DEPLOY.md README.md sample.csv baseline.csv'.split(' ')
 let busy=false
 function validReport(r){
   const rank=n=>Number.isInteger(n)&&n>=0&&n<=5

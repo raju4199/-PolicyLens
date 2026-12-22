@@ -48,3 +48,8 @@ article,.cards{break-inside:avoid}
 #cleanupRows table{min-width:900px}
 #evidenceRows td:nth-child(3){font-weight:600}
 #cleanupRows td:last-child{min-width:250px}
+
+#benchmarkPanel select,#benchmarkPanel label{max-width:100%;min-width:0}
+#catalogChoice,#manualControl{width:min(100%,48rem)}
+#benchmarkPanel summary{cursor:pointer;font-weight:600}
+#benchmarkPanel{overflow-wrap:anywhere}

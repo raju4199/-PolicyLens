@@ -61,7 +61,7 @@ function resetViews(){
   focusRecords=null
   renderGovernance()
   openView('explorer')
-  $('#deviceTab').hidden=!report.device
+  $('#deviceTab').hidden=!report.device?.controls.length
   $('#benchmark').textContent=report.device?report.device.baseline+' · Firmware '+report.device.version:''
   $('#deviceResults').innerHTML=report.device?table(['ID','Check','Result','Evidence','Local criterion'],report.device.controls.map(c=>[c.id,c.title,c.result,c.evidence,c.expected])):''
   $('#flow').reset()
@@ -186,16 +186,16 @@ function resultCounts(results){
   return names.map(name=>name+' '+results.filter(x=>x===name).length).join(' · ')
 }
 function displayChecklist(){
-  const d=report.device,pack=d?.checklist
-  $('#benchmarkPanel').hidden=!d
+  const d=catalogTarget(report),pack=d.checklist
+  $('#benchmarkPanel').hidden=false
+  catalogOptions(d)
   $('#packWork').hidden=!pack
   $('#packFile').value=''
   $('#packMessage').textContent=''
-  if(!d)return
   $('#deviceSummary').textContent=resultCounts(d.controls.map(c=>c.result))
   $('#openChecklist').onclick=()=>openView('evidence')
-  $('#packTarget').textContent=d.family?d.baseline+' · '+d.version:'No supported OS version detected. Reimport a full configuration with version information.'
-  $('#packLoad').disabled=$('#packFile').disabled=!d.family
+  $('#packTarget').textContent=d.family?d.baseline+' · '+d.version:'Manual review only. Import a supported OS version for automatic checks.'
+  $('#packLoad').disabled=$('#packFile').disabled=false
   if(!pack)return
   const rows=checklistRows(d)
   $('#packName').textContent=checklistLabel(pack)
@@ -206,7 +206,12 @@ function displayChecklist(){
   pack.controls.forEach((c,i)=>{if(!c.checks.length)select.add(new Option(c.id+' · '+c.title,String(i)))})
   $('#manualReview').hidden=!select.options.length
   select.onchange=()=>{
-    const review=pack.controls[select.value]?.review
+    const control=pack.controls[select.value]
+    const review=control?.review
+    const references={'AC-4':['AC-4'],'AU-2':['AU-2'],'SC-7(5)':['SC-7(5)'],'PANW-NM-000069':['PAN-03'],'CASA-ND-000690':['ASA-02','ASA-03']}
+    const refs=pack.source&&Object.hasOwn(references,control?.id)?references[control.id]:[]
+    const related=report.governance.evidence.filter(c=>refs.includes(c.ref))
+    $('#manualContext').textContent=control?control.title+(related.length?' Related observations only. '+related.map(c=>c.criterion+' · '+c.detail).join(' / '):''):''
     $('#manualNote').value=review?.note||''
     $('#manualDecision').value=review?.result||'Unable to Determine'
   }
@@ -218,9 +223,10 @@ $('#packLoad').onclick=async()=>{
     check(file&&file.size<=20000000,'Choose a checklist up to 20 MB.')
     const text=await file.text()
     if(report!==current)return
-    const pack=unpackChecklist(text,current.device)
+    const d=catalogTarget(current)
+    const pack=unpackChecklist(text,d.family?d:{...d,family:'Manual',controls:[]})
     if(!confirm('Apply '+checklistLabel(pack)+' ('+pack.controls.length+' controls) to this snapshot? Verify the target and scope. This replaces any pending checklist reviews.'))return
-    current.device.checklist=pack
+    current.device={...d,checklist:pack}
     refreshBenchmark()
   }catch(e){$('#packMessage').textContent=e instanceof SyntaxError?'Invalid checklist JSON.':e.message}
 }
@@ -249,4 +255,61 @@ $('#exportMapping').onclick=()=>{
   a.download='benchmark-mapping.json'
   a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+
+// Public inventories are bundled with the app. Only a publisher link leaves the browser.
+function catalogTarget(data){
+  return data.device||{vendor:data.format,baseline:'Manual review',version:'Unknown',family:null,controls:[]}
+}
+function catalogOptions(d){
+  const cis={FortiGate:'fortinet','Cisco ASA':'cisco','PAN-OS':'palo_alto_networks'}
+  const url=Object.hasOwn(cis,d.vendor)?'https://www.cisecurity.org/benchmark/'+cis[d.vendor]:'https://www.cisecurity.org/cis-benchmarks'
+  $('#cisPublisher').href=url
+  const groups=new Map()
+  if(d.family&&d.controls.length){
+    const all=[...new Map(d.controls.map(c=>[c.id,c])).values()]
+    const local=[{title:d.baseline,version:'v2',controls:all.map(c=>({id:c.id,title:c.title,checks:[c.id]}))}]
+    const refs=d.references||[]
+    if(refs.length)local.push({title:'Selected CIS references · local evidence only',version:'v2',url,
+      controls:refs.map(([name,id,key])=>({id:name+' '+id,title:d.controls.find(c=>c.id===key).title,checks:[key]}))})
+    groups.set('PolicyLens · automated',local)
+  }
+  const disa=publicCatalog.filter(p=>p.vendor&&p.vendor===d.vendor)
+  if(disa.length)groups.set('DISA STIG · manual',disa)
+  groups.set('NIST SP 800-53 · manual',publicCatalog.filter(p=>!p.vendor))
+  groups.set('CIS · publisher downloads',[{title:'CIS Benchmarks',url}])
+  const source=$('#catalogSource'),choice=$('#catalogChoice'),apply=$('#catalogApply'),link=$('#catalogLink')
+  const previous=source.value
+  source.replaceChildren(...Array.from(groups.keys(),key=>new Option(key,key)))
+  if(groups.has(previous))source.value=previous
+  const selected=()=>groups.get(source.value)[choice.selectedIndex]
+  choice.onchange=()=>{
+    const p=selected(),count=p.entries?.length||p.controls?.length
+    link.hidden=!p.url
+    if(p.url)link.href=p.url
+    else link.removeAttribute('href')
+    link.textContent=p.vendor?'Download DISA source ZIP':p.entries?'View NIST source JSON':'Open CIS publisher page'
+    apply.hidden=!count
+    $('#catalogInfo').textContent=count?count+' controls · '+(p.entries?
+      'Offline ID and title inventory. Check applicability and record evidence manually.':'Runs local device checks. Results cover only the listed criteria.') :
+      'Choose a version on the publisher page. For an authorized XML or JSON file, use the import option below. PDF files cannot run as checks.'
+  }
+  source.onchange=()=>{
+    choice.replaceChildren(...groups.get(source.value).map(p=>new Option(p.title+(p.version?' · '+p.version:''))))
+    choice.onchange()
+  }
+  source.onchange()
+  apply.onclick=()=>{
+    try{
+      const p=selected()
+      const controls=p.controls||p.entries.map(([id,title])=>({id,title}))
+      const target={...d,family:d.family||'Manual'}
+      const pack=unpackChecklist(JSON.stringify({title:p.title,version:p.version,controls,vendor:d.vendor,family:target.family}),target)
+      if(p.url)pack.source=p.url
+      if(!confirm('Load '+checklistLabel(pack)+' ('+controls.length+' controls)? Verify scope. This replaces the current checklist and its reviews.'))return
+      report.device={...d,checklist:pack}
+      refreshBenchmark()
+      $('#packMessage').textContent='Loaded '+p.title+'. Review the results below.'
+    }catch(e){$('#packMessage').textContent=e.message}
+  }
 }

@@ -112,9 +112,26 @@ Import a sanitized configuration containing at least one supported policy rule. 
 
 The version identifies the export format. Confirm the actual running software separately. Unsupported versions produce **Unable to Determine**. Rules-only files omit most device evidence. Local checks use explicit values and can produce multiple observations per control. A configured NTP source does not establish clock accuracy or trust. Verify management profiles, inherited settings, vendor defaults and live state separately.
 
+### Choose a public checklist
+
+Open **Compliance → Benchmark library** after analyzing an export. Choose a source, select a checklist and click **Load selected checklist**. Confirm the scope before replacing a review. Save each review as a separate audit. The portal loads a bundled snapshot offline. Opening a publisher link is optional.
+
+| Source | Available choices | How results are produced |
+| --- | --- | --- |
+| PolicyLens | Local checks for supported versions and selected CIS references where mapped | Existing device observations are evaluated automatically |
+| [NIST SP 800-53](https://github.com/usnistgov/oscal-content/blob/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json) | Revision 5.2.0, 20 families including active enhancements | Manual review with selected related local observations |
+| DISA [Cisco ASA](https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_Cisco_ASA_Y26M07_STIG.zip) and [Palo Alto](https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_PAN_Y26M07_STIG.zip) | July 2026 STIG packages, four ASA and three PAN inventories filtered by export vendor | Manual review. Verify release and platform applicability against the publisher's full text |
+| [CIS](https://www.cisecurity.org/cis-benchmarks) | Official vendor download pages | Use an authorized standalone XCCDF file or mapped PolicyLens JSON. PDF and ZIP files cannot be loaded directly |
+
+Public inventories include control identifiers and titles. Check the full publication for procedures, scope, exceptions and updates. Manual controls start unresolved. A related observation is supporting evidence only. CSV and unrecognized versions allow manual reviews. For updated inventories, import an extracted standalone XCCDF file or rebuild the bundled snapshot with Python 3.10+ from the three reviewed source files in this order.
+
+```sh
+python accuracy/catalog.py NIST_SP-800-53_rev5_catalog.json U_Cisco_ASA_Y26M07_STIG.zip U_PAN_Y26M07_STIG.zip
+```
+
 ### Review a checklist
 
-1. Import [the FortiGate sample](accuracy/nested-fortigate.txt). Open **Compliance** and load [the example checklist](accuracy/device-checklist.json).
+1. Import [the FortiGate sample](accuracy/nested-fortigate.txt). Open **Compliance → Import a file from CIS or another publisher** and load [the example checklist](accuracy/device-checklist.json).
 2. Expect one pass, one failure and two unresolved controls. Record a decision with a sanitized evidence reference for A4. Use **Not Applicable** only with a reason.
 3. Save a new audit to retain the latest decisions or export the compliance CSV for review. **Download mapping template** exports the checklist without manual decisions.
 4. To use your own JSON, set `vendor`, `family`, `title`, `version` and unique control IDs as in the example. Each control's `checks` must list applicable local IDs from Device checks. Leave it empty for manual review. A failed observation takes priority. All observations must pass for an automatic pass. All inapplicable observations give Not Applicable. Other combinations remain unresolved.

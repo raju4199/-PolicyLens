@@ -21,6 +21,7 @@
 !sets.js
 !fortigate.js
 !device.js
+!public-catalog.js
 
 !governance.js
 

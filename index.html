@@ -26,16 +26,27 @@
 <p>Rows are source zones. Columns are destination zones. Select a cell for matching rules. Only named pairs are evaluated, after earlier matches. A dash means no requirement was defined.</p><div id="pairs"></div><div id="pairDetail"></div></section>
 <section id="evidence" class="panel" hidden><div class="line"><h2>Compliance evidence</h2><button class="push" id="exportEvidence">Export evidence CSV</button></div>
 <section id="benchmarkPanel" hidden>
-<h3>Benchmark review</h3>
+<h3>Benchmark library</h3>
 <p id="packTarget"></p>
-<p>Import an authorized CIS or custom checklist. XCCDF imports all Rule entries for manual review. Verify vendor, OS and scope yourself. JSON can map controls to Device checks. No external checks run.</p>
+<div class="line">
+<label>Source <select id="catalogSource"></select></label>
+<label>Checklist <select id="catalogChoice"></select></label>
+<button type="button" id="catalogApply">Load selected checklist</button>
+</div>
+<p id="catalogInfo"></p>
+<p><a id="catalogLink" target="_blank" rel="noopener noreferrer">View publisher source</a></p>
+<details id="catalogImport"><summary>Import a file from CIS or another publisher</summary>
+<p>Get a benchmark from <a id="cisPublisher" target="_blank" rel="noopener noreferrer">CIS Benchmarks</a>, the <a href="https://ncp.nist.gov/" target="_blank" rel="noopener noreferrer">NIST checklist directory</a> or <a href="https://www.cyber.mil/stigs/downloads/" target="_blank" rel="noopener noreferrer">DISA</a>. Extract ZIP files first. PDFs are for reading. Use standalone XCCDF XML or PolicyLens JSON for import.</p>
+<p>Verify the vendor, OS and scope. XML rules require manual evidence. JSON mappings can use existing Device checks. No external checks run.</p>
 <label>Checklist (XCCDF or JSON) <input id="packFile" type="file" accept=".xml,.xccdf,.json"></label>
 <button id="packLoad" type="button">Load checklist</button>
+</details>
 <p role="status" id="packMessage"></p>
 <div id="packWork" hidden>
 <h3 id="packName"></h3><button id="exportMapping" type="button">Download mapping template</button><p id="packCounts"></p>
 <form id="manualReview">
 <label>Manual control <select id="manualControl"></select></label>
+<p id="manualContext"></p>
 <label>Decision <select id="manualDecision"><option>Unable to Determine</option><option>Pass</option><option>Fail</option><option>Not Applicable</option></select></label>
 <label>Evidence or reason <input id="manualNote" maxlength="500" required placeholder="Ticket or sanitized observation"></label>
 <button>Record review</button>
@@ -66,4 +77,4 @@
 <div id="paper"></div><footer>First-match IPv4 analysis in file order. Severity reflects review priorities. Clear means no active, unexcepted finding. Verify profile coverage. <a href="README.md">Supported formats and limits</a></footer></main>
 <dialog><div class="line"><h2>Import firewall rules</h2><button class="push" id="cancel">Close</button></div><p>Choose a sanitized firewall export or paste your rules below.</p>
 <a href="sample.csv" download>Download sample CSV</a><p><input type="file" aria-label="Choose rule file"></p><textarea rows="7" placeholder="Or paste rules here…" aria-label="Paste rules"></textarea><p id="error" role="alert"></p><div class="tools"><button id="sample">Load sample</button><button class="primary push" id="run">Analyze rules</button></div></dialog>
-<script src="engine.js"></script><script src="sets.js"></script><script src="device.js"></script><script src="fortigate.js"></script><script src="library.js"></script><script src="governance.js"></script><script src="review.js"></script><script src="audit.js"></script><script src="app.js"></script><script src="profiles.js"></script><script src="views.js"></script><script src="workflows.js"></script><script src="workspace.js"></script><script src="portal.js"></script></body></html>
+<script src="engine.js"></script><script src="sets.js"></script><script src="device.js"></script><script src="fortigate.js"></script><script src="library.js"></script><script src="governance.js"></script><script src="review.js"></script><script src="audit.js"></script><script src="app.js"></script><script src="profiles.js"></script><script src="public-catalog.js"></script><script src="views.js"></script><script src="workflows.js"></script><script src="workspace.js"></script><script src="portal.js"></script></body></html>

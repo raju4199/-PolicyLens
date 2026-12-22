@@ -14,7 +14,7 @@ etc=/etc/policylens
 install -d -m 755 "$app"
 install -d -m 700 -o policylens -g policylens "$data"
 install -d -m 750 -g policylens "$etc"
-install -m 644 index.html analysis-worker.js app.js engine.js sets.js device.js fortigate.js library.js governance.js profiles.js review.js views.js audit.js audit.css portal.js workspace.js workflows.js workspace.css operations.cjs portal.css server.cjs DEPLOY.md README.md sample.csv baseline.csv "$app/"
+install -m 644 index.html analysis-worker.js app.js engine.js sets.js public-catalog.js device.js fortigate.js library.js governance.js profiles.js review.js views.js audit.js audit.css portal.js workspace.js workflows.js workspace.css operations.cjs portal.css server.cjs DEPLOY.md README.md sample.csv baseline.csv "$app/"
 if [[ ! -f "$etc/server.crt" && ! -f "$etc/server.key" ]]; then
   umask 077
   openssl req -x509 -nodes -newkey rsa:3072 -days 365 -subj "/CN=$ip" -addext "subjectAltName=IP:$ip" -keyout "$etc/server.key" -out "$etc/server.crt"
