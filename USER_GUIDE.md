@@ -98,6 +98,33 @@ Open [combined.csv](accuracy/combined.csv). Record 3 must identify both earlier 
 
 **Modeled** indicates evidence within the supported ordered IPv4 projection. **Provisional** means skipped policy records may affect conclusions. Neither implies live reachability. Configured access findings describe the configured match, even if earlier rules exclude part of it. CLI coverage lists line numbers outside policy parsing, including sections independently evaluated by device checks. This is not complete device coverage. XML scope is restricted to a selected security rulebase. No external DNS or directory queries run. Sanitize exports before importing. Policy labels, names and network information are retained in saved reports.
 
-PolicyLens FortiOS 7.4 local baseline v1 requires a recognized 7.4.x config-version header in a single-VDOM policy export. It evaluates explicit timeout, strong-crypto, NTP, primary syslog, management protocol and SNMP community settings, and records when manual validation of custom NTP endpoints is needed. The 15-minute timeout is a local threshold. Unsupported versions, missing evidence and unmodeled defaults are marked Unable to Determine. These are local checks, not a CIS assessment. References include [Fortinet idle timeout](https://docs.fortinet.com/document/fortigate/7.4.2/administration-guide/215451/setting-the-idle-timeout-time), [NTP](https://docs.fortinet.com/document/fortigate/7.4.2/cli-reference/112620) and [syslog](https://docs.fortinet.com/document/fortigate/7.4.2/cli-reference/414620/config-log-syslogd-setting).
-
 Run **node accuracy/sets.cjs** to compare 200 seeded synthetic rule lists over a small exhaustively enumerated TCP/UDP packet universe. The independent reference uses direct field comparisons. It checks first-match decisions, effective blockers and precision/recall for four relationships. It does not validate vendor parsing or device parity. Run **node accuracy/check.cjs** with Firefox and PLAYWRIGHT_CORE for browser imports.
+
+## Device benchmarks
+
+Import a sanitized configuration containing at least one supported policy rule. Choose **Device checks** for evidence and **Compliance** for benchmark review. Older saved audits need a fresh configuration import to collect the new settings.
+
+| Export | Recognized OS families | Local checks | Version source |
+| --- | --- | --- | --- |
+| FortiGate | 7.4, 7.6 | 14 checks covering management access, password policy, logging, SNMP, NTP and cryptography | Single `#config-version=FGT60F-7.4.3-...` header |
+| Cisco ASA | 9.18, 9.20 | 10 checks covering management grants, SSH, authentication, timeouts, logging, password length and NTP | Single `ASA Version 9.18(3)11` header |
+| PAN-OS | 10.2, 11.1, 11.2 | 7 checks covering management protocols, idle timeout, account lockout and NTP | Root `<config version="11.1.3">` and one device entry |
+
+The version identifies the export format. Confirm the actual running software separately. Unsupported versions produce **Unable to Determine**. Rules-only files omit most device evidence. Local checks use explicit values and can produce multiple observations per control. A configured NTP source does not establish clock accuracy or trust. Verify management profiles, inherited settings, vendor defaults and live state separately.
+
+### Review a checklist
+
+1. Import [the FortiGate sample](accuracy/nested-fortigate.txt). Open **Compliance** and load [the example checklist](accuracy/device-checklist.json).
+2. Expect one pass, one failure and two unresolved controls. Record a decision with a sanitized evidence reference for A4. Use **Not Applicable** only with a reason.
+3. Save a new audit to retain the latest decisions or export the compliance CSV for review. **Download mapping template** exports the checklist without manual decisions.
+4. To use your own JSON, set `vendor`, `family`, `title`, `version` and unique control IDs as in the example. Each control's `checks` must list applicable local IDs from Device checks. Leave it empty for manual review. A failed observation takes priority. All observations must pass for an automatic pass. All inapplicable observations give Not Applicable. Other combinations remain unresolved.
+
+For an authorized [CIS benchmark](https://www.cisecurity.org/cis-benchmarks), import a standalone [XCCDF](https://csrc.nist.gov/pubs/ir/7275/r4/upd1/final) 1.1 or 1.2 Benchmark with title, version and titled Rule entries. This inventories every Rule, including unselected rules. Review profile scope, OS applicability and benchmarks manually before accepting the target. No external references, OVAL checks, tailoring, scoring or scripts execute. Use the mapping template to associate equivalent local checks after verifying their criteria. Importing replaces the current checklist. Save prior work first. Limits are 20 MB and 5,000 controls. Protect exports and share benchmark content only as permitted.
+
+### Selected CIS references
+
+Only six local checks have built-in CIS evidence links. A result describes the local criterion. Neither the count nor a fully reviewed checklist establishes certification or complete coverage of an official benchmark.
+
+- FortiGate 7.4.x v1.0.1 covers [2.4.4 idle timeout](https://www.tenable.com/audits/items/CIS_FortiGate_7.4.x_v1.0.1_L1.audit%3A29deab13365eac06f1ef5aea138acc56) and [2.1.9 encryption](https://www.tenable.com/audits/items/CIS_FortiGate_7.4.x_v1.0.1_L2.audit%3A4a3347be27ea2f41b96a746294a0ac65).
+- ASA 9.x v1.1.0 covers [1.6.2 SSH](https://www.tenable.com/audits/items/CIS_Cisco_ASA_9.x_Firewall_v1.1.0_L1.audit%3A7cfbba21ab0be6c0984c95f8b2029e9e), [1.10.1 logging](https://www.tenable.com/audits/items/CIS_Cisco_ASA_9.x_Firewall_v1.1.0_L1.audit%3Aba76b664d26dd1371a50dfd79a12f5d0) and [1.10.6 timestamps](https://www.tenable.com/audits/items/CIS_Cisco_ASA_9.x_Firewall_v1.1.0_L1.audit%3A590e1e6f435f13b3d15065e44d97cc90).
+- Palo Alto Firewall 11 v1.2.0 covers [1.4.1 idle timeout](https://www.tenable.com/audits/items/CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.0_L1.audit%3A5c90eff15a8d6fc4203497aecc3c00cb).

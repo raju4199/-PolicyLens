@@ -80,7 +80,12 @@ function buildGovernance(report){
   add('SC-7(5)','Reachable global fallback deny in each active policy',
     !enabled||!active.length||warnings||report.openPolicies.length?unknown:'Pass',
     !enabled?'Profile disabled this check.':report.openPolicies.length?'Verify implicit defaults for '+report.openPolicies.join(', '):'Check device defaults and authorization for exceptions separately.',catches.map(r=>r.index))
-  for(const c of report.device?.controls||[])add(c.id,c.title,c.result,c.evidence+' · '+c.expected)
+  for(const c of report.device?.controls||[])add(c.id,c.title,c.result,report.device.baseline+' · '+report.device.version+' · '+c.evidence+' · '+c.expected)
+  for(const [name,id,key] of report.device?.references||[]){
+    const c=report.device.controls.find(c=>c.id===key)
+    if(c)add(name+' '+id,c.title,c.result,'Supporting evidence only · '+key+' · '+c.evidence+' · '+c.expected)
+  }
+  for(const [id,title,result,detail] of checklistRows(report.device))add('Checklist '+id,title,result,checklistLabel(report.device.checklist)+' · '+detail)
   report.governance={scope:'NIST SP 800-53 Rev. 5 evidence crosswalk and local checks. Results apply only to the stated tests.',incomplete,evidence}
 }
 const cleanupTypes=new Set(['PL-006','PL-007','PL-008','PL-010','PL-012','PL-013','PL-018'])

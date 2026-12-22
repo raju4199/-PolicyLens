@@ -61,4 +61,5 @@ Save the new password. Your reports and settings stay intact. To sign everyone o
 | Install without Docker | [Windows](DEPLOY.md#windows-local-preview) · [Ubuntu or Debian](DEPLOY.md#ubuntu-or-debian-vm) |
 | Manage users or restore admin access | [Accounts and permissions](DEPLOY.md#accounts-and-permissions) |
 | Customize checks or understand findings | [Rule management](USER_GUIDE.md#rule-management) · [Interpreting results](USER_GUIDE.md#interpreting-the-review) |
+| Review device settings or import a checklist | [Device benchmarks](USER_GUIDE.md#device-benchmarks) |
 | Maintain the portal | [Backups and updates](DEPLOY.md#daily-operations-and-updates) · [Troubleshooting](DEPLOY.md#troubleshooting) |

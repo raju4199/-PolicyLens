@@ -25,7 +25,7 @@ async function test(){
         assert.match(await page.innerText('aside'),/#1 Allow.*#2 Allow/)
         if(file==='nested-fortigate.txt'){
           await page.click('#deviceTab')
-          assert.equal(await page.locator('#deviceResults tbody tr').count(),7)
+          assert.equal(await page.locator('#deviceResults tbody tr').count(),14)
           assert.match(await page.innerText('#deviceResults'),/Not Applicable/)
           assert.match(await page.innerText('#deviceResults'),/Unable to Determine/)
         }
@@ -40,6 +40,31 @@ async function test(){
       }
       console.log('PASS',file)
     }
+    await page.click('#openChecklist')
+    page.on('dialog',dialog=>dialog.accept())
+    await page.setInputFiles('#packFile',path.resolve(__dirname,'device-checklist.json'))
+    await page.click('#packLoad')
+    await page.waitForSelector('#packWork',{timeout:3000})
+    assert.match(await page.innerText('#packCounts'),/Pass 1 .*Fail 1/)
+    await page.selectOption('#manualDecision','Pass')
+    await page.fill('#manualNote','Reviewed ticket DEMO')
+    await page.click('#manualReview button')
+    assert.match(await page.innerText('#evidenceRows'),/Reviewed ticket DEMO/)
+    assert.match(await page.innerText('#packCounts'),/Pass 2/)
+    const xml='<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2" id="sample"><title>Lab</title><version>1</version><Group id="group"><Rule id="example"><title>Review &amp; confirm</title></Rule></Group></Benchmark>'
+    await page.setInputFiles('#packFile',{name:'lab.xml',mimeType:'application/xml',buffer:Buffer.from(xml)})
+    await page.click('#packLoad')
+    await page.waitForFunction(()=>document.querySelector('#packName').textContent.includes('Lab'),null,{timeout:3000})
+    assert.match(await page.innerText('#packCounts'),/Unable to Determine 1/)
+    assert.doesNotMatch(await page.innerText('#evidenceRows'),/Reviewed ticket DEMO/)
+    const policy=require('node:fs').readFileSync(path.resolve(__dirname,'pan-os.xml'),'utf8')
+    for(const family of ['10.2','11.1','11.2','8.1']){
+      const input='<config version="'+family+'.3"><devices><entry><deviceconfig><system><service><disable-http>yes</disable-http><disable-telnet>no</disable-telnet></service></system><setting><management><idle-timeout>12</idle-timeout><admin-lockout><failed-attempts>7</failed-attempts><lockout-time>20</lockout-time></admin-lockout></management></setting></deviceconfig>'+policy+'</entry></devices></config>'
+      const states=await page.evaluate(input=>review(input).device.controls.map(c=>c.result),input)
+      if(family==='8.1')assert.ok(states.every(x=>x==='Unable to Determine'))
+      else assert.deepEqual(states.slice(0,5),['Pass','Fail','Fail','Fail','Pass'])
+    }
+    console.log('PASS benchmark UI, XCCDF inventory and PAN-OS settings')
   }finally{await browser.close()}
 }
 test()

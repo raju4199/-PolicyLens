@@ -120,6 +120,7 @@ $('#compare').onclick=async()=>{
   }catch(err){$('#changes').textContent=err.message}
 }
 function renderGovernance(){
+  displayChecklist()
   const rows=report.segmentation||[]
   const cols=[...new Set(rows.map(e=>e.to))]
   const sources=[...new Set(rows.map(e=>e.from))]
@@ -179,3 +180,73 @@ window.onbeforeprint=()=>{
 window.onafterprint=()=>$('#paper').textContent=''
 $('#print').onclick=()=>window.print()
 if(!document.documentElement.classList.contains('portal'))loadPolicy(sample,'Sample policy')
+
+function resultCounts(results){
+  const names=['Pass','Fail','Not Applicable','Unable to Determine']
+  return names.map(name=>name+' '+results.filter(x=>x===name).length).join(' · ')
+}
+function displayChecklist(){
+  const d=report.device,pack=d?.checklist
+  $('#benchmarkPanel').hidden=!d
+  $('#packWork').hidden=!pack
+  $('#packFile').value=''
+  $('#packMessage').textContent=''
+  if(!d)return
+  $('#deviceSummary').textContent=resultCounts(d.controls.map(c=>c.result))
+  $('#openChecklist').onclick=()=>openView('evidence')
+  $('#packTarget').textContent=d.family?d.baseline+' · '+d.version:'No supported OS version detected. Reimport a full configuration with version information.'
+  $('#packLoad').disabled=$('#packFile').disabled=!d.family
+  if(!pack)return
+  const rows=checklistRows(d)
+  $('#packName').textContent=checklistLabel(pack)
+  $('#packCounts').textContent=rows.length+' imported controls · '+resultCounts(rows.map(r=>r[2]))+'. Coverage applies only to this checklist.'
+  $('#packRows').innerHTML=table(['Control','Requirement','Result','Source'],rows)
+  const select=$('#manualControl')
+  select.replaceChildren()
+  pack.controls.forEach((c,i)=>{if(!c.checks.length)select.add(new Option(c.id+' · '+c.title,String(i)))})
+  $('#manualReview').hidden=!select.options.length
+  select.onchange=()=>{
+    const review=pack.controls[select.value]?.review
+    $('#manualNote').value=review?.note||''
+    $('#manualDecision').value=review?.result||'Unable to Determine'
+  }
+  select.onchange()
+}
+$('#packLoad').onclick=async()=>{
+  const current=report,file=$('#packFile').files[0]
+  try{
+    check(file&&file.size<=20000000,'Choose a checklist up to 20 MB.')
+    const text=await file.text()
+    if(report!==current)return
+    const pack=unpackChecklist(text,current.device)
+    if(!confirm('Apply '+checklistLabel(pack)+' ('+pack.controls.length+' controls) to this snapshot? Verify the target and scope. This replaces any pending checklist reviews.'))return
+    current.device.checklist=pack
+    refreshBenchmark()
+  }catch(e){$('#packMessage').textContent=e instanceof SyntaxError?'Invalid checklist JSON.':e.message}
+}
+$('#manualReview').onsubmit=e=>{
+  e.preventDefault()
+  const i=$('#manualControl').value,c=report.device.checklist.controls[i],note=$('#manualNote').value.trim()
+  if(!note||!c||c.checks.length){$('#packMessage').textContent='Provide evidence for a manual control.';return}
+  c.review={result:$('#manualDecision').value,note,date:new Date().toISOString()}
+  refreshBenchmark()
+  $('#manualControl').value=i
+  $('#manualControl').onchange()
+  $('#packMessage').textContent='Review recorded for '+c.id+'. Save your audit to keep this decision.'
+}
+
+function refreshBenchmark(){
+  report={...report}
+  buildGovernance(report)
+  renderGovernance()
+  document.dispatchEvent(new Event('policyready'))
+}
+$('#exportMapping').onclick=()=>{
+  const pack=report.device.checklist
+  const controls=pack.controls.map(({id,title,checks})=>({id,title,checks}))
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({...pack,controls},null,2)],{type:'application/json'}))
+  a.download='benchmark-mapping.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}

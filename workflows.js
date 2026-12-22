@@ -47,12 +47,11 @@ const frameworkMap=[
   ['NIST 800-171 Rev. 3','03.13.06','SC-7(5)'],['NIST 800-171 Rev. 3','03.01.03','AC-4'],
   ['ISO 27001:2022','A.8.22','AC-4'],['ISO 27001:2022','A.8.20','SC-7(5)'],
   ['PCI DSS 4.0.1','1.3.1','AC-4','in'],['PCI DSS 4.0.1','1.3.2','AC-4','out'],
-  ['CIS FortiGate 7.4.x v1.0.1','2.2.4','FG-01'],
   ['DISA Firewall SRG 2024-12-04','V-206694','SC-7(5)']
 ]
 function controlRows(data,mappings,cde=''){
   const checks=data.governance?.evidence||[]
-  return [...frameworkMap,...mappings.map(m=>[m.name,m.control,m.ref])].flatMap(([name,id,ref,direction])=>{
+  return [...frameworkMap,...(data.device?.references||[]),...mappings.map(m=>[m.name,m.control,m.ref])].flatMap(([name,id,ref,direction])=>{
     let evidence=checks.filter(c=>c.ref===ref)
     if(direction){
       const edges=data.segmentation||[]

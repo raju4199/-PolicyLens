@@ -66,7 +66,7 @@ async function createDesk(api,user,state,home){
   }
   function useTab(id){
     if(!needReport())return
-    if(id==='device'&&!report.device){html('<p>Import a FortiGate policy export with system settings to review device checks.</p>');return}
+    if(id==='device'&&!report.device){html('<p>Import a FortiGate, ASA or PAN-OS policy export with system settings to review device checks.</p>');return}
     reset();openView(id)
     rail.querySelectorAll('button').forEach(b=>b.classList.toggle('active',routes[b.textContent]===id))
     document.getElementById(id).scrollIntoView({block:'nearest'})
@@ -179,7 +179,7 @@ async function createDesk(api,user,state,home){
     const refs=[...new Set(report.governance?.evidence.map(x=>x.ref)||[])]
     html('<p>Filter supporting evidence for the current snapshot. Results describe only the local tests listed. They cannot establish compliance with an entire framework. PCI requires an exact cardholder data environment zone name.</p><div class="switches" id="frameworks"></div><label>PCI CDE zone <input id="cde" placeholder="CDE"></label><div id="controlOutput"></div>')
     const mappings=resources('mapping').map(x=>x.data)
-    for(const name of new Set([...frameworkMap.map(x=>x[0]),...mappings.map(x=>x.name)])){
+    for(const name of new Set([...frameworkMap.map(x=>x[0]),...(report.device?.references||[]).map(x=>x[0]),...mappings.map(x=>x.name)])){
       const label=document.createElement('label'),box=document.createElement('input')
       box.type='checkbox';box.value=name;box.checked=true;label.append(box,name);$('#frameworks').append(label)
     }

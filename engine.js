@@ -95,10 +95,11 @@ function pan(s,add){
     check(['any','service-http','service-https'].includes(svc),'Unsupported service')
     return {name:e.getAttribute('name'),from:one('from'),to:one('to'),source:one('source'),destination:one('destination'),protocol:svc==='any'?'any':'tcp',port:svc==='any'?'any':svc==='service-http'?80:443,action:val('action'),enabled:val('disabled')==='yes'?'no':'yes',logging:val('log-end')==='yes'||val('log-start')==='yes'?'yes':val('log-end')==='no'?'no':'unknown'}
   })
+  return xml
 }
 function parsePolicy(input){
   const s=input.replace(/\r\n?/g,'\n').replace(/^\uFEFF/,''),rules=[],warnings=[],coverage={outside:[],skipped:[]}
-  let total=0,format
+  let total=0,format,xml
   function add(label,read,location){
     check(++total<=100000,'This import exceeds 100,000 rules. Split it by independent policy.')
     try{
@@ -135,7 +136,7 @@ function parsePolicy(input){
       warnings.push((location||'Record '+total)+' — '+(err instanceof TypeError?'Invalid or missing value':err.message))
     }
   }
-  if(s.trimStart().startsWith('<')){format='PAN-OS';pan(s.trim(),add)}
+  if(s.trimStart().startsWith('<')){format='PAN-OS';xml=pan(s.trim(),add)}
   else if(/^\s*config firewall policy\b/m.test(s)){format='FortiGate';forti(s,add,coverage)}
   else if(/^\s*access-list\s/m.test(s)){
     format='Cisco ASA'
@@ -147,7 +148,7 @@ function parsePolicy(input){
     }
   }else {format='CSV';for(const r of csvRows(s))add(r.id,()=>r)}
   check(rules.length,warnings[0]||'No rules found')
-  return {format,total,rules,warnings,coverage,device:format==='FortiGate'?deviceBaseline(s):undefined}
+  return {format,total,rules,warnings,coverage,device:format==='CSV'?undefined:deviceBaseline(s,format,xml)}
 }
 
 if(typeof module!=='undefined'&&module.exports)module.exports={network}

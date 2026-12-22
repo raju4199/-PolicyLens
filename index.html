@@ -17,7 +17,7 @@
 <div class="tabs" aria-label="Analysis views">
 <button data-view="explorer">Rules</button><button data-view="device" id="deviceTab">Device checks</button><button data-view="controls">Audit checks</button><button data-view="cleanup">Cleanup</button><button data-view="matrix">Zone matrix</button><button data-view="evidence">Compliance</button><button data-view="usage">Rule usage</button><button data-view="traffic">Traffic test</button><button data-view="diff">Changes</button>
 </div>
-<section id="device" class="panel" hidden><h2 id="benchmark"></h2><p>Explicit settings only. These local criteria are separate from the rule profile. Results do not establish compliance or verify live behavior.</p><div id="deviceResults"></div></section>
+<section id="device" class="panel" hidden><h2 id="benchmark"></h2><p>Explicit settings only. These local criteria are separate from the rule profile. Results do not establish compliance or verify live behavior.</p><p id="deviceSummary"></p><button id="openChecklist">Review benchmark checklist</button><div id="deviceResults"></div></section>
 <section id="controls" class="panel" hidden><h2>Review queue</h2><p>Enabled rules only. Select a check to inspect the matching records. Counts can overlap.</p><div id="checklist"></div></section>
 <section id="cleanup" class="panel" hidden><div class="line"><h2>Cleanup candidates</h2><button class="push" id="exportCleanup">Export CSV</button></div>
 <p>Includes active findings for expired, disabled, fully covered and zero-hit rules. Confirm ownership, seasonal use, logging and inspection effects before editing a firewall.</p>
@@ -25,6 +25,23 @@
 <section id="matrix" class="panel" hidden><div class="line"><h2>Zone permissions</h2><button class="push" id="editMatrix">Edit zone matrix</button></div>
 <p>Rows are source zones. Columns are destination zones. Select a cell for matching rules. Only named pairs are evaluated, after earlier matches. A dash means no requirement was defined.</p><div id="pairs"></div><div id="pairDetail"></div></section>
 <section id="evidence" class="panel" hidden><div class="line"><h2>Compliance evidence</h2><button class="push" id="exportEvidence">Export evidence CSV</button></div>
+<section id="benchmarkPanel" hidden>
+<h3>Benchmark review</h3>
+<p id="packTarget"></p>
+<p>Import an authorized CIS or custom checklist. XCCDF imports all Rule entries for manual review. Verify vendor, OS and scope yourself. JSON can map controls to Device checks. No external checks run.</p>
+<label>Checklist (XCCDF or JSON) <input id="packFile" type="file" accept=".xml,.xccdf,.json"></label>
+<button id="packLoad" type="button">Load checklist</button>
+<p role="status" id="packMessage"></p>
+<div id="packWork" hidden>
+<h3 id="packName"></h3><button id="exportMapping" type="button">Download mapping template</button><p id="packCounts"></p>
+<form id="manualReview">
+<label>Manual control <select id="manualControl"></select></label>
+<label>Decision <select id="manualDecision"><option>Unable to Determine</option><option>Pass</option><option>Fail</option><option>Not Applicable</option></select></label>
+<label>Evidence or reason <input id="manualNote" maxlength="500" required placeholder="Ticket or sanitized observation"></label>
+<button>Record review</button>
+</form>
+<p>Save a new audit or export JSON to retain reviews. Checklist contents and notes are included.</p>
+<div id="packRows"></div></div></section>
 <p id="scopeNote"></p><div id="evidenceRows"></div></section>
 <section id="usage" class="panel" hidden><h2>Rule activity</h2><p>Reported counters only. Include hits and days in the CSV. A zero counter needs owner verification.</p>
 <div class="line"><label>Minimum observation window <select id="days"><option>30</option><option selected>90</option><option>180</option><option>365</option></select> days</label>

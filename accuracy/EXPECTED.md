@@ -49,4 +49,4 @@ The samples test specific scenarios. They cannot establish an overall detection 
 
 Upload combined.csv. The two /25 records fully shadow record 3 and make record 4 redundant. Neither earlier record is enough on its own.
 
-Upload nested-fortigate.txt. Two rules jointly shadow the third. Check lan to dmz, destination 198.51.100.10. TCP 443 from 192.0.2.11 should match rule 2. TCP 8081 from that source has no explicit match. From 192.0.2.10, TCP 8081 and UDP 5353 match rule 1. TCP 5353 does not. Device checks show 2 Pass, 3 Fail, 1 Unable to Determine and 1 Not Applicable.
+Upload nested-fortigate.txt. Two rules jointly shadow the third. Check lan to dmz, destination 198.51.100.10. TCP 443 from 192.0.2.11 should match rule 2. TCP 8081 from that source has no explicit match. From 192.0.2.10, TCP 8081 and UDP 5353 match rule 1. TCP 5353 does not. Device checks show 2 Pass, 3 Fail, 8 Unable to Determine and 1 Not Applicable.

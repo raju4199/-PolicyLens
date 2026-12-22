@@ -12,8 +12,8 @@ assert.equal(review(combined.replace('443,allow','443,deny')).rules[2].relation,
 assert.equal(review(combined.replace('0/25','0-192.0.2.255')).rules[3].relation,'Duplicate')
 const fort=read('nested-fortigate.txt'),f=review(fort)
 assert.deepEqual(f.warnings,[])
-assert.deepEqual(f.device.controls.map(c=>c.result),['Fail','Pass','Fail','Pass','Fail','Unable to Determine','Not Applicable'])
-assert.ok(review(fort.replace('7.4.3','7.6.0')).device.controls.every(c=>c.result==='Unable to Determine'))
+assert.deepEqual(f.device.controls.slice(0,7).map(c=>c.result),['Fail','Pass','Fail','Pass','Fail','Unable to Determine','Not Applicable'])
+assert.ok(review(fort.replace('7.4.3','8.0.0')).device.controls.every(c=>c.result==='Unable to Determine'))
 assert.ok(!JSON.stringify(review(fort.replace('set admintimeout 25','set password ENC SECRET_PLACEHOLDER'))).includes('SECRET_PLACEHOLDER'))
 assert.equal(f.rules[2].relation,'Shadowed')
 const flow=(report,n,port,protocol='tcp')=>tracePolicy(report,{policy:'Default',from:'lan',to:'dmz',source:'192.0.2.'+n,destination:'198.51.100.10',protocol,port:String(port)})[0]?.id
@@ -82,3 +82,26 @@ scores.forEach(({tp,fp,fn},i)=>{
   console.log(titles[i],{tp,fp,fn,precision:tp/(tp+fp),recall:tp/(tp+fn)})
   assert.ok(tp>0&&fp===0&&fn===0)
 })
+
+const {unpackChecklist,checklistRows,deviceBaseline}=Function(read('../engine.js')+'\n'+read('../device.js')+'\nreturn {unpackChecklist,checklistRows,deviceBaseline}')()
+const checklist=read('device-checklist.json')
+const d=f.device
+d.checklist=unpackChecklist(checklist,d)
+assert.deepEqual(checklistRows(d).map(x=>x[2]),['Fail','Pass','Unable to Determine','Unable to Determine'])
+assert.throws(()=>unpackChecklist(checklist.replace('7.4','7.6'),d),/family/)
+assert.throws(()=>unpackChecklist(checklist.replace('FG-01','ASA-01'),d),/Unknown/)
+assert.throws(()=>unpackChecklist(checklist.replace('A2','A1'),d),/Duplicate/)
+assert.equal(deviceBaseline(fort.replace('7.4.3','7.6.0')).controls[0].result,'Fail')
+assert.equal(deviceBaseline(fort.replace('set admintimeout 25','set admintimeout 10\n unset admintimeout')).controls[0].result,'Unable to Determine')
+for(const family of ['9.18','9.20']){
+  const config='ASA Version '+family+'(3)11\nssh version 2\nssh timeout 30\nno logging enable\naaa authentication ssh console LOCAL\nssh 0.0.0.0 0.0.0.0 outside\naccess-list LAN extended deny ip any any'
+  const a=review(config).device
+  assert.equal(a.family,family)
+  assert.deepEqual(a.controls.map(c=>c.result),['Pass','Fail','Unable to Determine','Fail','Unable to Determine','Pass','Unable to Determine','Unable to Determine','Unable to Determine','Fail'])
+  assert.ok(review(config.replace(family,'9.12')).device.controls.every(c=>c.result==='Unable to Determine'))
+}
+console.log('Device versions, evidence and checklist mappings passed')
+
+assert.equal(f.device.references[0][1],'2.4.4')
+assert.equal(review(fort.replace('7.4.3','7.6.0')).device.references.length,0)
+assert.equal(review(fort).governance.evidence.find(c=>c.ref.endsWith(' 2.4.4')).result,'Fail')

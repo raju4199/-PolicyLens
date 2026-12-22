@@ -1,0 +1,34 @@
+{
+  "title": "Sample administrator review",
+  "version": "1.0",
+  "vendor": "FortiGate",
+  "family": "7.4",
+  "controls": [
+    {
+      "id": "A1",
+      "title": "Admin timeout within policy",
+      "checks": [
+        "FG-01"
+      ]
+    },
+    {
+      "id": "A2",
+      "title": "Strong cryptography enabled",
+      "checks": [
+        "FG-02"
+      ]
+    },
+    {
+      "id": "A3",
+      "title": "Lockout configuration",
+      "checks": [
+        "FG-08",
+        "FG-09"
+      ]
+    },
+    {
+      "id": "A4",
+      "title": "Review authorized administrator list"
+    }
+  ]
+}
