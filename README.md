@@ -32,18 +32,15 @@ Open **[https://127.0.0.1:8834](https://127.0.0.1:8834)** on the same computer. 
 
 > The portal creates a self-signed certificate. If your browser shows **Not secure**, [verify the certificate](DEPLOY.md#verify-the-https-certificate) before entering your password.
 
+<img src="docs/sign-in.png" alt="PolicyLens sign-in screen with username and password fields" width="480">
+
 ## Try your first audit
 
 Choose **Explore sample** with the **Standard** profile. You should see **9 rules**, including **1 critical** and **4 high**.
 
 Open **Temporary access** (record 8). It allows all remaining traffic. Because the first matching rule wins, **Default block** (record 9) never runs. This is called **shadowing**.
 
-<details>
-<summary>View the sample dashboard</summary>
-
 ![PolicyLens sample audit with Temporary access selected](docs/policy-review.png)
-
-</details>
 
 For your own review, remove secrets from the export, then choose **New audit → Import rules → Analyze rules**. Check for skipped records before relying on the results. **Save audit** stores the report on your portal.
 
