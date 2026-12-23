@@ -6,7 +6,7 @@ function review(input,today=new Date().toISOString().slice(0,10),profile=standar
 function assess(report,today,profile){
   validateProfile(profile)
   report.profile=structuredClone(profile)
-  const active=[],checks=new Map(profile.checks.map(c=>[c.title,c]))
+  const active=new Set(),closed=new Set(),checks=new Map(profile.checks.map(c=>[c.title,c]))
   const custom=profile.custom.filter(c=>c.enabled).map(c=>[c,customMatcher(c)])
   const sensitive=portRanges(profile.ports)
   const exceptions=new Map(profile.exceptions.filter(e=>e.until>=today).map(e=>[e.match,e]))
@@ -20,7 +20,10 @@ function assess(report,today,profile){
     const match=r.enabled==='yes'?compare(r):{relation:'Disabled',blockers:[]}
     r.relation=match.relation
     r.blockers=match.blockers
-    r.processingDifferences=[...new Set(match.blockers.flatMap(b=>b.differences||[]))]
+    r.processingDifferences=[]
+    for(const blocker of match.blockers)if(blocker.differences){
+      for(const field of blocker.differences)if(!r.processingDifferences.includes(field))r.processingDifferences.push(field)
+    }
     r.confidence=report.warnings.length?'Provisional':'Modeled'
     r.location=r.location||'Record '+r.index
     r.excepted=[]
@@ -38,15 +41,17 @@ function assess(report,today,profile){
     const {sources,destinations,services}=ruleParts(r)
     const allSrc=fullAddress(sources),allDst=fullAddress(destinations)
     const allService=services.some(s=>s.protocol==='any')
-    const earlier=match.blockers.map(p=>'#'+p.index+' '+p.action).join(', ')
+    // A default deny can have thousands of blockers but needs no display string.
+    const earlier=()=>match.blockers.map(p=>'#'+p.index+' '+p.action).join(', ')
     if(r.enabled==='no')flag('Disabled rule','Excluded from matching. Check ownership and whether the rule can be retired.')
     else if(match.full){
       const title=match.opposite?'Shadowed rule':match.duplicate?'Duplicate match':'Redundant rule'
-      flag(title,match.relation+'. Earlier records '+earlier+' cover the entire match. No packet reaches this rule in the model. '+(r.processingDifferences.length?'Processing differs in '+r.processingDifferences.join(', ')+'. Do not assume interchangeability. ':'')+'Verify logging, inspection and policy intent before changes.')
+      flag(title,match.relation+'. Earlier records '+earlier()+' cover the entire match. No packet reaches this rule in the model. '+(r.processingDifferences.length?'Processing differs in '+r.processingDifferences.join(', ')+'. Do not assume interchangeability. ':'')+'Verify logging, inspection and policy intent before changes.')
     }else{
       const fallback=r.action==='Deny'&&allService&&allSrc&&allDst
-      if(!fallback&&match.opposite)flag('Partial overlap',match.relation+' with '+earlier+'. Some traffic still reaches this rule. Verify intended exceptions.')
-      active.push(r)
+      if(!fallback&&match.opposite)flag('Partial overlap',match.relation+' with '+earlier()+'. Some traffic still reaches this rule. Verify intended exceptions.')
+      active.add(r.policy)
+      if(r.from==='any'&&r.to==='any'&&r.src[1]-r.src[0]===4294967295&&r.dst[1]-r.dst[0]===4294967295&&r.protocol==='any'&&r.action==='Deny')closed.add(r.policy)
       if(r.action==='Allow'){
         if(allSrc&&allDst&&allService)flag('Unrestricted allow','All IPv4 addresses and services are configured within this scope. Check earlier exclusions and restrict access.')
         else{
@@ -74,8 +79,7 @@ function assess(report,today,profile){
     r.findings.sort((a,b)=>b.rank-a.rank)
     r.rank=r.findings[0]?.rank||0
   }
-  const closed=new Set(active.filter(r=>r.from==='any'&&r.to==='any'&&r.src[1]-r.src[0]===4294967295&&r.dst[1]-r.dst[0]===4294967295&&r.protocol==='any'&&r.action==='Deny').map(r=>r.policy))
-  report.openPolicies=[...new Set(active.map(r=>r.policy))].filter(p=>!closed.has(p))
+  report.openPolicies=[...active].filter(p=>!closed.has(p))
   const deny=checks.get('Missing global deny')
   report.policyFindings=deny.enabled?report.openPolicies.map(policy=>({policy,id:deny.id,rank:deny.rank,title:deny.title,detail:'Verify the implicit action or scoped fallback for this policy.'})):[]
   if(!deny.enabled)report.openPolicies=[]

@@ -19,6 +19,14 @@ function checkLargeComparisons(){
   const partial=split(target)
   assert.equal(partial.remaining.length,4096*6)
   assert.equal(partial.blockers.length,1)
+  // Identical bounds share one spatial leaf. Only the first rule is reachable.
+  const repeated=Array.from({length:12000},(_,index)=>({...base,src:[0,255],index,action:index%2?'Deny':'Allow'}))
+  const compare=firstMatchModel(repeated)
+  for(const r of repeated){
+    const match=compare(r)
+    assert.equal(match.relation,!r.index?'No overlap':r.index%2?'Shadowed':'Duplicate')
+    if(r.index)assert.deepEqual(match.blockers.map(b=>b.index),[0])
+  }
 }
 function fixture(count){
   const rows=['id,name,source,destination,protocol,port,action,logging']

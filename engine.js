@@ -8,7 +8,7 @@ function network(s){
     check(lo<=hi,'Reversed IPv4 range')
     return [lo,hi]
   }
-  if(['all','any','any4','*'].includes(s.toLowerCase()))s='0.0.0.0/0'
+  if(['all','any','any4','*'].includes(s.toLowerCase()))return [0,4294967295]
   check(/^\d+\.\d+\.\d+\.\d+(\/\d{1,2})?$/.test(s),'Expected IPv4 or CIDR')
   const [addr,bits='32']=s.split('/')
   let n=0
@@ -28,31 +28,45 @@ function subnet(ip,mask){
 }
 function csvRows(s,columns){
   const rows=[]
-  let row=[],v='',quoted=false,closed=false
+  let header,row=[],start=0,quoted=false,closed=false,escaped=false
+  function readHeader(values){
+    const names=values.map(k=>k.toLowerCase())
+    if(columns)check(names.join(',')===columns.join(',')&&names.length===columns.length,'Use the exported '+(columns[0]==='name'?'device':'evidence')+' CSV columns in their original order.')
+    else{
+      const fields='source destination protocol port action id name enabled logging policy from to hits days owner expires justification modified changedby firsthit lasthit reset criticality'.split(' ')
+      check(fields.slice(0,5).every(k=>names.includes(k)),'CSV needs source, destination, protocol, port and action')
+      check(new Set(names).size===names.length&&names.every(k=>fields.includes(k)),'Unexpected or repeated CSV column. Use the template.')
+    }
+    return names
+  }
+  // Materialize one record at a time instead of retaining a second table of fields.
+  function finishRow(){
+    if(!row.some(Boolean))return
+    if(!header){header=readHeader(row);return}
+    check(rows.length<100000,'This import exceeds 100,000 records.')
+    check(row.length===header.length,'Wrong field count in record '+(rows.length+1))
+    const record={}
+    for(let i=0;i<header.length;i++)record[header[i]]=row[i]
+    rows.push(record)
+  }
   for(let i=0;i<=s.length;i++){
     const c=s[i]??'\n'
     if(quoted){
-      if(c!=='"')v+=c
-      else if(s[i+1]==='"'){v+='"';i++}
+      if(c!=='"')continue
+      if(s[i+1]==='"'){escaped=true;i++}
       else {quoted=false;closed=true}
     }else if(c===','||c==='\n'){
-      row.push(v.trim());v='';closed=false
-      if(c==='\n'){if(row.some(Boolean)){check(rows.length<=100000,'This import exceeds 100,000 records.');rows.push(row)};row=[]}
-    }else if(c==='"'&&!v&&!closed)quoted=true
-    else {check(!closed&&c!=='"','Malformed CSV quoting');v+=c}
+      const field=closed?s.slice(start+1,i-1):s.slice(start,i)
+      row.push((escaped?field.replaceAll('""','"'):field).trim())
+      start=i+1
+      closed=escaped=false
+      if(c==='\n'){finishRow();row.length=0}
+    }else if(c==='"'&&i===start)quoted=true
+    else check(!closed&&c!=='"','Malformed CSV quoting')
   }
   check(!quoted,'Unclosed CSV field')
-  const header=rows.shift()?.map(k=>k.toLowerCase())||[]
-  const fields='source destination protocol port action id name enabled logging policy from to hits days owner expires justification modified changedby firsthit lasthit reset criticality'.split(' ')
-  if(columns)check(header.join(',')===columns.join(',')&&header.length===columns.length,'Use the exported '+(columns[0]==='name'?'device':'evidence')+' CSV columns in their original order.')
-  else{
-    check(fields.slice(0,5).every(k=>header.includes(k)),'CSV needs source, destination, protocol, port and action')
-    check(new Set(header).size===header.length&&header.every(k=>fields.includes(k)),'Unexpected or repeated CSV column. Use the template.')
-  }
-  return rows.map((values,i)=>{
-    check(values.length===header.length,'Wrong field count in record '+(i+1))
-    return Object.fromEntries(header.map((k,j)=>[k,values[j]]))
-  })
+  if(!header)readHeader([])
+  return rows
 }
 const services={ssh:22,telnet:23,smtp:25,domain:53,http:80,www:80,https:443,rdp:3389,ftp:21}
 function asa(line){

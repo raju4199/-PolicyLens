@@ -1,13 +1,24 @@
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const {pathToFileURL}=require('node:url')
-const {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey,forti,toCSV,parsePolicy,assess,firstMatchModel}=Function(
+const {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey,forti,toCSV,parsePolicy,assess,firstMatchModel,excludeRanges,csvRows}=Function(
   ['engine.js','sets.js','device.js','fortigate.js','library.js','governance.js','review.js','audit.js'].map(f=>fs.readFileSync(f,'utf8')).join('\n')+
-  '\nreturn {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey,forti,toCSV,parsePolicy,assess,firstMatchModel}')()
+  '\nreturn {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey,forti,toCSV,parsePolicy,assess,firstMatchModel,excludeRanges,csvRows}')()
 const sample=fs.readFileSync('sample.csv','utf8')
 assert.deepEqual(review(sample).rules.map(r=>r.rank),[3,4,4,0,4,3,1,5,4])
 assert.equal(review(sample).rules[5].findings[0].title,'Duplicate match')
 assert.equal(review(sample.replace('Public web','"Public, web"')).rules[0].name,'Public, web')
+const columns=['name','value']
+assert.deepEqual(csvRows('\nName,Value\n"Row ""A"", continued\nhere",""\n , \nB,"end"""',columns),
+  [{name:'Row "A", continued\nhere',value:''},{name:'B',value:'end"'}])
+assert.throws(()=>csvRows('name,value\n"bad"suffix,1',columns),/Malformed CSV quoting/)
+assert.throws(()=>csvRows('name,value\nA,"unterminated',columns),/Unclosed CSV field/)
+assert.throws(()=>csvRows('name,value\nA,one\nB',columns),/Wrong field count in record 2/)
+assert.throws(()=>csvRows('value,name\none,A',columns),/original order/)
+assert.deepEqual(excludeRanges([[0,7],[10,12],[15,20],[24,30]],[[0,0],[3,16],[20,23],[27,31]]),[[1,2],[17,19],[24,26]])
+assert.deepEqual(excludeRanges([[0,4294967295]],[[0,0],[4294967295,4294967295]]),[[1,4294967294]])
+assert.deepEqual(excludeRanges([[1,1],[4,7]],[[0,12]]),[])
+assert.deepEqual(excludeRanges([],[[1,5]]),[])
 assert.equal(review(sample.replace('10.20.1.5','999.0.0.1')).warnings.length,1)
 const asa=review(`access-list INSIDE extended permit tcp any 10.0.0.0 255.0.0.0 range 20 90
 access-list INSIDE extended deny tcp any host 10.0.1.1 eq ssh
@@ -161,7 +172,8 @@ assert.throws(()=>parsePolicy(enriched,contextCSV.replace('tcp/443','tcp/70000')
 for(let seed=1;seed<=12;seed++){
   let state=seed
   const draw=n=>((state=Math.imul(1664525,state)+1013904223>>>0)>>>8)%n
-  const rules=Array.from({length:85},(_,index)=>{
+  // Exercise the linear and spatial paths, including mixed enabled states.
+  const rules=Array.from({length:seed%2?85:240},(_,index)=>{
     const points=n=>Array.from(new Set(Array.from({length:1+draw(n)},()=>draw(n))),x=>[x,x])
     return {index,enabled:draw(6)?'yes':'no',action:draw(2)?'Allow':'Deny',policy:'p'+draw(2),
       from:'any',to:'any',sources:points(12),destinations:points(9),protocol:'tcp',ports:[80,80]}
