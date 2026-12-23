@@ -71,10 +71,20 @@ async function createDesk(api,user,state,home){
     rail.querySelectorAll('button').forEach(b=>b.classList.toggle('active',routes[b.textContent]===id))
     document.getElementById(id).scrollIntoView({block:'nearest'})
   }
+  function devices(add=false){
+    deviceSetup({items:resources('appliance'),audits,space,send,open,home,run,button,add,getAudit,legacy:()=>{
+      if(!resources('device').length&&!audits.length)return
+      const block=document.createElement('details')
+      block.innerHTML='<summary>Manual snapshot mappings</summary>'
+      $('#bodyDesk').append(block)
+      inventory(false)
+      while(block.nextElementSibling)block.append(block.nextElementSibling)
+    }})
+  }
   function inventory(app){
     const category=app?'application':'device'
     html('<p>'+(app?'Link a business service to specific record numbers in one immutable audit.':'Associate a firewall name, site and model with a saved audit. Save a new entry for each device snapshot.')+'</p>')
-    if(space.role!=='viewer')form(pick()+input('name',app?'Application':'Device name')+input('owner',app?'Business owner':'Site')+(app?input('records','Record numbers',null,'1,2,5'):input('model','Model / OS')),'Save mapping',async d=>{
+    if(space.role!=='viewer')form(pick()+input('name',app?'Application':'Device name')+input('owner',app?'Business owner':'Site')+(app?input('records','Record numbers',null,'1,2,5')+input('importance','Business impact',['Unrated','Low','Moderate','High','Critical']):input('model','Model / OS')+input('optGroup','Device group')),'Save mapping',async d=>{
       d.audit=Number(d.audit)
       if(app)d.records=[...new Set(d.records.split(',').map(Number))]
       await save(category,d)
@@ -113,8 +123,13 @@ async function createDesk(api,user,state,home){
       return n
     }
     html('<p>References include nested definitions reached by imported rules. Unreferenced here does not establish that an object is unused by NAT or other sections.</p>')
+    const references=new Map()
+    for(const r of report.rules)for(const line of r.objectLines||[]){
+      if(!references.has(line))references.set(line,[])
+      references.get(line).push(r)
+    }
     grid(['Object','Kind','Line','Depth','Members','Active rules','Disabled rules','Review'],list.map(x=>{
-      const refs=report.rules.filter(r=>r.objectLines?.includes(x.line))
+      const refs=references.get(x.line)||[]
       const n=depth(x)
       return [x.name,x.kind,x.line,isFinite(n)?n:'Cycle or limit',x.members.join(', '),refs.filter(r=>r.enabled==='yes').length,refs.filter(r=>r.enabled==='no').length,
         !isFinite(n)?'Resolve recursion':n>=3?'Deep nesting':!refs.length?'No parsed references':'Referenced']
@@ -203,7 +218,7 @@ async function createDesk(api,user,state,home){
     for(const r of report.rules)for(const f of r.findings)counts.set(f.title,(counts.get(f.title)||0)+1)
     grid(['Finding','Occurrences'],[...counts].sort((a,b)=>b[1]-a[1]),'executive-summary')
     html('<h2>Report downloads</h2><div class="line" id="exports"></div>')
-    for(const [name,id] of [['Technical CSV','csv'],['Audit JSON','export'],['Remediation CSV','exportCleanup'],['Compliance CSV','exportEvidence']]){
+    for(const [name,id] of [['Technical CSV','csv'],['Excel XLSX','xlsx'],['Excel XML','excel'],['Audit JSON','export'],['Remediation CSV','exportCleanup'],['Compliance CSV','exportEvidence']]){
       const b=button(name,()=>$('#'+id).click(),$('#exports'))
       b.disabled=$('#'+id).disabled
     }
@@ -213,7 +228,11 @@ async function createDesk(api,user,state,home){
   function requests(){
     html('<p>Submit a rule snapshot and justification for independent review. Reviewers and administrators can see these details. Approved changes generate an offline plan. Validation compares the target fields with a later saved audit.</p>')
     if(space.role!=='viewer'){
-      const f=form(pick()+input('record','Record number')+input('change','Request',['Recertify','Disable','Enable logging','Deny'])+input('reason','Justification'),'Preview impact',async d=>{
+      const reviewers=space.reviewers||[]
+      const assign=(key,label,fallback)=>'<label>'+label+'<select name="'+key+'"><option value="">'+fallback+'</option>'+options(reviewers)+'</select></label>'
+      const f=form(pick()+input('record','Record number')+input('change','Request',['Recertify','Disable','Enable logging','Deny'])+input('reason','Justification')+
+        input('optOwner','Business owner')+input('optCampaign','Campaign')+input('optRollback','Rollback plan')+
+        assign('first','First reviewer','Any independent reviewer')+assign('second','Second reviewer','One approval'),'Preview impact',async d=>{
         const output=$('#preview')
         output.replaceChildren()
         const a=await getAudit(d.audit)
@@ -234,9 +253,12 @@ async function createDesk(api,user,state,home){
       const el=document.createElement('article')
       $('#bodyDesk').append(el)
       html('<h2>#'+item.id+' · '+esc(d.change)+' · '+esc(item.state)+'</h2><p>'+esc([item.owner,d.label,'Record '+r.index,r.policy,r.from+' → '+r.to,r.source+' → '+r.destination,r.protocol+' '+r.ports,r.action,'Due '+d.due].join(' · '))+'</p><p>'+esc(d.reason)+'</p>',el)
-      if(d.reviewer)html('<p>'+esc(d.reviewer+' · '+d.decided+' · '+d.note)+'</p>',el)
+      const nextReviewer=d.reviewers?.[d.decisions?.length||0]
+      html('<p>'+esc([d.owner&&'Owner '+d.owner,d.campaign&&'Campaign '+d.campaign,d.rollback&&'Rollback '+d.rollback,d.implementation&&'Evidence '+d.implementation,
+        item.state==='Pending'&&nextReviewer&&'Assigned to '+nextReviewer,item.state==='Pending'&&d.due<new Date().toISOString().slice(0,10)&&'Overdue'].filter(Boolean).join(' · '))+'</p>',el)
+      for(const x of d.decisions||(d.reviewer?[d]:[]))html('<p>'+esc([x.reviewer,x.decision,x.decided,x.note].filter(Boolean).join(' · '))+'</p>',el)
       if(d.validated)html('<p>Validated against #'+Number(d.validationAudit)+' · '+esc(d.validated)+'</p>',el)
-      if(item.state==='Pending'&&item.owner!==user&&['reviewer','admin'].includes(space.role)){
+      if(item.state==='Pending'&&(!nextReviewer||nextReviewer===user)&&item.owner!==user&&['reviewer','admin'].includes(space.role)){
         el.append(form(input('decision','Decision',['Approved','Rejected'])+input('note','Review note'),'Record decision',async x=>{
           await send({...x,id:item.id,op:'decide'});await refresh()
         }))
@@ -248,8 +270,8 @@ async function createDesk(api,user,state,home){
           const next=proposedSnapshot(a,r.index,d.change)
           downloadJSON('simulation-'+item.id,{request:item.id,simulation:true,proposed:next,impact:changePreview(a,r.index,d.change)})
         },el)
-        el.append(form(pick(),'Validate new audit',async x=>{
-          await send({op:'validate',id:item.id,audit:Number(x.audit)});await refresh()
+        el.append(form(pick()+input('optEvidence','Implementation reference'),'Validate new audit',async x=>{
+          await send({op:'validate',id:item.id,audit:Number(x.audit),optEvidence:x.optEvidence});await refresh()
         }))
       }
     }
@@ -297,19 +319,77 @@ async function createDesk(api,user,state,home){
     })
     f.elements.days.value=space.days
   }
+  function register(){
+    const id=state().auditId
+    const linked=new Map()
+    const impact=['Unrated','Low','Moderate','High','Critical']
+    for(const {data} of resources('application')){
+      if(!id||data.audit!==id)continue
+      for(const record of data.records){
+        if(!linked.has(record))linked.set(record,[])
+        linked.get(record).push(data)
+      }
+    }
+    html('<p>High or critical asset or application importance raises active finding priority by one level, capped at critical. Original findings stay unchanged. Settings-only records need manual review.</p>')
+    if(!id)html('<p>Save this snapshot and link record numbers in Applications to include business impact.</p>')
+    const rows=[]
+    for(const {r,modeled,reason} of policyInventory(report)){
+      const apps=linked.get(r.index)||[]
+      const importance=apps.reduce((max,a)=>Math.max(max,impact.indexOf(a.importance)),Math.max(0,impact.indexOf(r.criticality)))
+      const priority=modeled?Math.min(5,r.rank+(importance>=3&&r.rank?1:0)):-1
+      const flags=modeled?r.findings.map(f=>f.title).join(', '):reason
+      const owner=[...new Set([r.owner,...apps.map(a=>a.owner)].filter(Boolean))].join(', ')
+      rows.push([priority<0?'Needs evidence':priority?levels[priority]:'No active finding',r.index,r.id,r.name,apps.map(a=>a.name).join(', '),impact[importance],owner||'Unknown',flags,r.inspection,r.expires,r.confidence||'Excluded',priority])
+    }
+    rows.sort((a,b)=>b.at(-1)-a.at(-1))
+    html('<div id="riskGrid"></div>')
+    reviewGrid($('#riskGrid'),['Priority','Record','ID','Name','Applications','Business impact','Owner','Review','Inspection','Expiry','Confidence'],rows.map(r=>r.slice(0,-1)),'review-priority')
+  }
+  async function monitoring(){
+    const version=current
+    const status=await api('monitor')
+    if(version!==current)return
+    const {runs,notices,devices}=status
+    const active=notices.filter(x=>!x.ack)
+    html('<h2>Collection health</h2><p>'+(!status.active?'Scheduled collection is off. Configure a read-only source directory as described in DEPLOY.md. Manual imports still work.':status.busy?'Collection running. Refresh to check progress.':'Collection interval '+status.minutes+' minutes. Unchanged inputs are deduplicated within a UTC day.')+'</p>')
+    button('Refresh',refresh)
+    if(status.active&&status.admin&&devices.length&&!status.busy)button('Collect now',async()=>{await api('monitor',{sync:true});await refresh()})
+    if(devices.length)grid(['Source','Device','Group','VDOM','Status','Last check UTC','Latest audit'],devices.map(d=>[d.key,d.label,d.group,d.vdom,d.status||'Waiting',d.checked,d.lastId]),'collection-health')
+    html('<h2>Alerts ('+active.length+' open)</h2><p>Alerts are local. Acknowledgement records review and does not change a firewall.</p>')
+    if(active.length&&status.admin)form(input('id','Open alert',active.map(n=>[n.id,'#'+n.id+' '+n.device+' / '+n.issue])),'Acknowledge',async d=>{await api('monitor',{id:Number(d.id)});await refresh()})
+    if(notices.length)grid(['ID','Device','Alert','Created','Last related audit','Acknowledged'],notices.map(n=>[n.id,n.device,n.issue,n.created,n.audit,n.ack]),'collection-alerts')
+    html('<h2>Snapshot trend</h2><p>Latest 250 scheduled reports. Compare ratios only across comparable profiles and scopes.</p><div id="collectionRuns"></div>')
+    if(runs.length)reviewGrid($('#collectionRuns'),['Source','Audit','Saved UTC','Configured','High + critical','Excluded','Without high + critical %','Baseline %','Mapped checks %','Events','Latest log UTC'],runs.map(u=>[u.device,u.audit,u.saved,u.summary.total,u.summary.high,u.summary.skipped,...u.summary.scores,u.summary.events,u.summary.lastLog]),'scheduled-reports')
+    if(audits.length>1){
+      html('<h2>Saved audit comparison</h2><p>Use snapshots from the same device and VDOM. Incomplete snapshots compare only shared modeled rules.</p>')
+      form(input('before','Earlier audit',reportOptions())+input('after','Later audit',reportOptions()),'Compare saved audits',async d=>{
+        check(d.before!==d.after,'Choose different audits.')
+        const [a,b]=await Promise.all([getAudit(d.before),getAudit(d.after)])
+        if(version!==current)return
+        const rows=comparePolicies(a,b,true).flatMap(c=>(c.fields||['name']).map(k=>[c.type,(c.after||c.before).id,(c.after||c.before).name,k,c.before?.[k],c.after?.[k]]))
+        for(const [change,kind,name,earlier,later] of definitionChanges(a,b))rows.push([change,'Object',name,kind,earlier,later])
+        reviewGrid($('#auditDifference'),['Change','ID','Rule','Field','Before','After'],rows,'audit-comparison')
+      })
+      html('<div id="auditDifference"></div>')
+    }
+  }
   const pages={
-    'Device inventory':()=>inventory(false),'Applications':()=>inventory(true),
+    'Live traffic':()=>liveDashboard(api,$('#bodyDesk')),
+    'Monitoring':monitoring,'Risk register':register,
+    'Device inventory':()=>devices(),'Add device':()=>devices(true),'Applications':()=>inventory(true),
     'Object analysis':objects,'Traffic logs':logs,'Network topology':topology,'NAT & paths':paths,
     'Frameworks':frameworks,'Policy governance':requests,'Reports':reports,'Integrations':connectors,'Administration':admin
   }
   async function dashboard(){
     const [snapshot,items]=await Promise.all([api('workspace'),api('audits')])
     space=snapshot
+    updateDeviceChoices(resources('appliance'))
+    $('#addDevice').hidden=space.role==='viewer'
     const panel=$('#dashboardSummary')
     if(!panel)return
     const due=space.requests.filter(x=>x.state==='Pending'&&x.data.due<new Date().toISOString().slice(0,10)).length
     const cards=[
-      ['Device snapshots',resources('device').length,'Device inventory'],
+      ['Registered devices',resources('appliance').length,'Device inventory'],
       ['Application links',resources('application').length,'Applications'],
       ['Pending decisions',space.requests.filter(x=>x.state==='Pending').length,'Policy governance'],
       ['Overdue requests',due,'Policy governance']
@@ -328,15 +408,17 @@ async function createDesk(api,user,state,home){
     }
   }
   const sections={
-    'Workspace':['Dashboard','New audit','Audit history','Device inventory'],
-    'Firewall analysis':['Rules','Cleanup','Object analysis','Device checks','Traffic logs','Changes'],
-    'Risk management':['Risk library','Zone matrix','Exceptions','Applications'],
+    'Workspace':['Dashboard','New audit','Audit history','Device inventory','Live traffic','Monitoring'],
+    'Firewall analysis':['Overview','Inventory','Optimization','Impact','Traffic analytics','Policy context','Rules','Cleanup','Object analysis','Device checks','Traffic logs','Changes'],
+    'Risk management':['Risk register','Risk library','Zone matrix','Exceptions','Applications'],
     'Compliance':['Frameworks','Evidence'],
     'Network intelligence':['Network topology','NAT & paths','Traffic test'],
     'Operations':['Policy governance','Reports','Integrations','Audit profiles']
   }
+  if(space.role!=='viewer')sections.Workspace.splice(3,0,'Add device')
+  $('#addDevice').onclick=run(()=>open('Add device'))
   if(space.role==='admin')sections.Operations.push('Administration')
-  const routes={'Rules':'explorer','Cleanup':'cleanup','Changes':'diff','Zone matrix':'matrix','Traffic test':'traffic','Device checks':'device','Evidence':'evidence'}
+  const routes={'Inventory':'inventory','Optimization':'optimization','Impact':'impact','Traffic analytics':'events','Policy context':'context','Rules':'explorer','Cleanup':'cleanup','Changes':'diff','Zone matrix':'matrix','Traffic test':'traffic','Device checks':'device','Evidence':'evidence'}
   async function open(name){
     if(name==='Dashboard'||name==='Audit history'){
       await home()
@@ -344,6 +426,8 @@ async function createDesk(api,user,state,home){
       else window.scrollTo(0,0)
       return
     }
+    if(name==='Overview'&&scoped()){reset();$('#insightPanel').open=true;$('#insightPanel').scrollIntoView();return}
+    if(name==='Overview')return home()
     if(name==='New audit')return $('#import').click()
     if(['Risk library','Exceptions','Audit profiles'].includes(name))return editProfiles(null,{'Risk library':'#riskList','Exceptions':'#exceptList'}[name])
     const version=++current
@@ -352,6 +436,7 @@ async function createDesk(api,user,state,home){
     const [updated,latest]=await Promise.all([api('workspace'),api('audits')])
     if(version!==current)return
     space=updated;audits=latest
+    updateDeviceChoices(resources('appliance'))
     const id=state().auditId
     if(id)audits.sort((a,b)=>Number(b.id===id)-Number(a.id===id))
     root.add('inDesk')
@@ -360,8 +445,8 @@ async function createDesk(api,user,state,home){
     if(scoped())button('Return to review',reset,$('#desk .line'))
     window.scrollTo(0,0)
     if(routes[name])return useTab(routes[name])
-    if(['Object analysis','Traffic logs','Network topology','Frameworks','Reports'].includes(name)&&!needReport())return
-    pages[name]()
+    if(['Object analysis','Traffic logs','Network topology','Frameworks','Reports','Risk register'].includes(name)&&!needReport())return
+    await pages[name]()
   }
   for(const [section,names] of Object.entries(sections)){
     html('<small>'+esc(section)+'</small>',rail)

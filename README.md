@@ -1,8 +1,16 @@
 # PolicyLens
 
+Open **My audits → Ask** to discuss a saved report. **Ask PolicyLens** also works during a new review. [Connect ChatGPT or the Claude API inside the portal](CHAT.md). Local answers work without model credentials. External MCP clients are optional.
+
+[Operations and evidence](OPERATIONS.md) covers policy context, device history, multiple VDOMs, live telemetry, scheduled reporting and known limitations.
+
 PolicyLens reviews firewall rules and explains which traffic they allow or block. It flags overly broad access, duplicate rules and rules that never take effect. You can review the evidence and export a report without changing your firewall.
 
 **Supported exports** include CSV, FortiGate CLI, Cisco ASA extended ACLs and PAN-OS security XML. [Check format support](USER_GUIDE.md#input-formats).
+
+In the portal, choose **Add device** to register a firewall or router before importing. Select a vendor, physical or virtual scope and optional group. Choose **Add and import rules** for a first review. Use **Device inventory** for future audits and **Bulk import CSV** for multiple devices. [Device setup and platform support](USER_GUIDE.md#add-a-device).
+
+Open **Policy overview** to reconcile configured and modeled counts. Select a signal to inspect individual records, or use **Inventory** for objects, VIP mappings and schedules. **Optimization**, **Impact** and **Traffic analytics** support review before making a change. See the [review guide](USER_GUIDE.md#policy-overview-and-analysis) and [optional collection setup](DEPLOY.md#scheduled-snapshot-collection).
 
 ## Start locally with Docker
 

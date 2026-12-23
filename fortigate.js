@@ -1,6 +1,146 @@
 'use strict'
 // Parse a single VDOM export. Keep only modeled data and line references.
+// Inventory only explicit fields. Never copy complete configuration blocks.
+function fortiInfrastructure(text){
+  const allow={
+    'system ha':'mode group-name group-id priority override monitor',
+    'system settings':'central-nat ngfw-mode',
+    'system global':'timezone default-service-source-port',
+    'system interface':'status type role vdom interface vlanid',
+    'system sdwan':'status',
+    'system sdwan/members':'interface zone gateway status priority cost',
+    'system sdwan/service':'name mode dst src priority-members status',
+    'router static':'dst dstaddr device gateway distance priority status sdwan-zone blackhole',
+    'router policy':'input-device src dst gateway output-device status',
+    'firewall ippool':'type startip endip source-startip source-endip associated-interface',
+    'firewall central-snat-map':'srcintf dstintf orig-addr dst-addr orig-addr6 dst-addr6 protocol orig-port dst-port nat nat-ippool nat-ippool6 nat-port status',
+    'firewall vip6':'extip mappedip extintf portforward protocol extport mappedport',
+    'firewall address6':'ip6 type start-ip end-ip',
+    'firewall addrgrp6':'member exclude exclude-member',
+    'firewall policy6':'srcaddr dstaddr srcintf dstintf service schedule action status name logtraffic srcaddr-negate dstaddr-negate',
+    'firewall policy':'srcaddr6 dstaddr6 srcintf dstintf service schedule action status name logtraffic srcaddr-negate dstaddr-negate srcaddr6-negate dstaddr6-negate',
+    'ips sensor':'block-malicious-url',
+    'antivirus profile':'feature-set',
+    'webfilter profile':'feature-set',
+    'application list':'other-application-action unknown-application-action',
+    'firewall ssl-ssh-profile':'',
+    'firewall profile-group':'av-profile ips-sensor application-list webfilter-profile ssl-ssh-profile'
+  }
+  const single=new Set(['system ha','system settings','system global','system sdwan'])
+  const result=[],stack=[]
+  let quoted=false
+  for(const [i,raw] of text.split('\n').entries()){
+    const line=raw.trim()
+    if(!quoted&&(!line||line.startsWith('#')))continue
+    const continued=quoted
+    for(const c of line.replace(/\\./g,''))if(c==='"')quoted=!quoted
+    if(continued||quoted)continue
+    const top=stack.at(-1)
+    if(line.startsWith('config ')){
+      const kind=(top?top.kind+'/':'')+line.slice(7)
+      const row=single.has(kind)?{kind,name:'System',line:i+1,fields:{}}:null
+      if(row)result.push(row)
+      stack.push({kind,row})
+    }else if(line==='end')stack.pop()
+    else if(top&&Object.hasOwn(allow,top.kind)){
+      if(line.startsWith('edit ')){
+        top.row={kind:top.kind,name:line.slice(5).replace(/^"|"$/g,''),line:i+1,fields:{}}
+        result.push(top.row)
+      }else if(line==='next')top.row=null
+      else if(top.row){
+        const m=line.match(/^set (\S+) (.+)$/)
+        if(m&&allow[top.kind].split(' ').includes(m[1])){
+          if(Object.hasOwn(top.row.fields,m[1]))top.row.ambiguous=true
+          top.row.fields[m[1]]=m[2].replace(/^"([^"]*)"$/,'$1')
+        }else if(/^(?:unset|append|unselect|delete) /.test(line))top.row.ambiguous=true
+      }
+    }
+  }
+  return result.filter(r=>r.kind!=='firewall policy'||r.fields.srcaddr6||r.fields.dstaddr6)
+}
 const evidenceFields=['kind','key','reference','value','days','observed_utc']
+// Keep port pairs together. Partition overlapping source intervals into
+// disjoint slabs before merging their destination intervals.
+function pairedServices(raw,protocol){
+  const list=raw.filter(x=>x.protocol===protocol)
+  if(!list.some(s=>s.sourcePorts))return unionRanges(list.map(s=>s.ports)).map(ports=>({protocol,ports}))
+  const points=[...new Set(list.flatMap(s=>{const [a,b]=s.sourcePorts||[1,65535];return [a,b+1]}))].sort((a,b)=>a-b)
+  const result=[]
+  let last
+  for(let i=1;i<points.length;i++){
+    const start=points[i-1],end=points[i]-1
+    const ports=unionRanges(list.filter(s=>!s.sourcePorts||s.sourcePorts[0]<=start&&start<=s.sourcePorts[1]).map(s=>s.ports))
+    const key=JSON.stringify(ports)
+    if(last&&last.key===key)last.range[1]=end
+    else{
+      last={key,range:[start,end]}
+      for(const p of ports)result.push({protocol,ports:p,sourcePorts:last.range})
+    }
+  }
+  for(const s of result)if(s.sourcePorts[0]===1&&s.sourcePorts[1]===65535)delete s.sourcePorts
+  return result
+}
+// Keep the original line numbers when selecting a VDOM. A second policy
+// section in the same VDOM is rejected by the ordinary policy parser.
+function selectVDOM(text,name,split=false){
+  if(!/^\s*config vdom\s*$/m.test(text))return split?[]:text
+  const lines=text.split('\n'),names=new Set()
+  const parts=new Map()
+  let inside=false,depth=0,current='',quoted=false
+  for(let i=0;i<lines.length;i++){
+    const l=lines[i].trim()
+    if(!inside){
+      if(l==='config vdom')inside=true
+      if(!l.startsWith('#config-version='))lines[i]=''
+      continue
+    }
+    if(!quoted&&!depth&&l.startsWith('edit ')){
+      current=l.slice(5).trim().replace(/^"|"$/g,'')
+      names.add(current);lines[i]='';continue
+    }
+    if(!quoted&&!depth&&(l==='next'||l==='end')){
+      if(l==='end')inside=false
+      current='';lines[i]='';continue
+    }
+    if(split&&current&&l&&!l.startsWith('#')){
+      if(!parts.has(current))parts.set(current,{name:current,lines:[],last:0})
+      const part=parts.get(current)
+      part.lines.push('\n'.repeat(i-part.last),lines[i])
+      part.last=i
+    }
+    if(current!==name)lines[i]=''
+    if(!quoted&&l.startsWith('config '))depth++
+    if(!quoted&&l==='end')depth--
+    if(!l.startsWith('#')||quoted)for(const c of l.replace(/\\./g,''))if(c==='"')quoted=!quoted
+  }
+  check(!inside&&!depth&&!quoted,'Incomplete VDOM export')
+  if(split)return [...parts.values()].map(p=>({name:p.name,text:p.lines.join('')}))
+  check(name&&names.has(name),'Select one VDOM by name. Available domains include '+[...names].slice(0,15).join(', '))
+  return lines.join('\n')
+}
+function scheduleAt(info,local){
+  if(!info||!local||info.unmodeled)return
+  const minute=v=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?+v.slice(0,2)*60 + +v.slice(3):NaN
+  if(info.section==='firewall schedule onetime'){
+    const stamp=s=>{
+      const [time,date]=String(s).split(' ')
+      if(!Number.isFinite(minute(time))||!/^\d{4}\/\d\d\/\d\d$/.test(date))return
+      const value=date.replaceAll('/','-')+'T'+time
+      if(Number.isFinite(Date.parse(value+'Z'))&&new Date(value+'Z').toISOString().startsWith(value))return value
+    }
+    const start=stamp(info.start),end=stamp(info.end)
+    if(start&&end&&start<end)return local>=start&&local<end?'active':'inactive'
+  }else{
+    const days='sunday monday tuesday wednesday thursday friday saturday'.split(' ')
+    const selected=(info.day||'').split(/\s+/)
+    const start=minute(info.start),end=minute(info.end),at=minute(local.slice(11))
+    if(!selected.every(d=>days.includes(d))||!Number.isFinite(start+end)||start===end)return
+    const today=new Date(local+'Z').getUTCDay()
+    const overnight=start>end
+    const day=days[overnight&&at<end?(today+6)%7:today]
+    return selected.includes(day)&&(overnight?at>=start||at<end:at>=start&&at<end)?'active':'inactive'
+  }
+}
 function readEvidence(text,template){
   const dns=new Map(),usage=new Map(),feed=new Map(),isdb=new Map(),schedule=new Map()
   const context={dns,usage,feed,isdb,schedule}
@@ -49,9 +189,10 @@ function readEvidence(text,template){
   check(time,'No evidence supplied. Fill in the template or remove the evidence file.')
   return {...context,time}
 }
-function forti(s,add,coverage,evidence){
+function forti(s,add,coverage,evidence,context={}){
   const blocks=new Map(['address','addrgrp','service custom','service group','policy'].map(k=>[k,new Map()]))
   const lines=s.split('\n')
+  const defaultSource=s.match(/^\s*set default-service-source-port ([^\r\n]+)$/m)?.[1]?.trim()
   const words=s=>{
     const tokens=s.match(/"[^"]*"|[^\s"]+/g)||[]
     check(tokens.join(' ')===s.trim().replace(/"\s+"/g,'" "'),'Ambiguous or unsupported object syntax')
@@ -86,7 +227,10 @@ function forti(s,add,coverage,evidence){
         }else if(l==='next')detail=null
         else if(detail){
           const field=l.match(/^set (start|end|day|extip|mappedip|extintf|portforward|protocol|extport|mappedport|member|type) (.+)$/)
-          if(field)detail[field[1]]=field[2]
+          if(field){
+            if(Object.hasOwn(detail,field[1]))detail.unmodeled=true
+            detail[field[1]]=field[2]
+          }else if(!/^set (uuid|comment|color) /.test(l))detail.unmodeled=true
         }
       }
       if(depth===1&&inVip&&l.startsWith('edit '))vips.add(l.slice(5).replace(/^"|"$/g,''))
@@ -128,6 +272,7 @@ function forti(s,add,coverage,evidence){
   check(!depth&&!row&&policySections===1,'Expected one complete firewall policy section.')
   const address=blocks.get('address'),groups=blocks.get('addrgrp')
   const service=blocks.get('service custom'),serviceGroups=blocks.get('service group')
+  if(add)coverage.infrastructure=fortiInfrastructure(s)
   const template=[]
   for(const [name,{data}] of address){
     const host=data.fqdn?.replace(/^"|"$/g,'')
@@ -150,14 +295,28 @@ function forti(s,add,coverage,evidence){
     template.push(['feed',':'+name,'address feed '+name,'','',''])
   if(!add)return [evidenceFields,...template]
   const {dns,usage,time,feed,isdb,schedule}=readEvidence(evidence,template)
+  if(context.local){
+    const at=context.local
+    check(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(at)&&Number.isFinite(Date.parse(at+'Z'))&&new Date(at+'Z').toISOString().startsWith(at),'Enter firewall local time to the minute.')
+    coverage.local=at
+    for(const name of schedules){
+      const state=scheduleAt(scheduleInfo(name),at)
+      if(!state)continue
+      check(!schedule.has(name)||schedule.get(name)===state,'Conflicting schedule evidence. Verify device time.')
+      schedule.set(name,state)
+    }
+  }
   if(time)coverage.snapshot={time,dns:dns.size,usage:usage.size,feed:feed.size,isdb:isdb.size,schedule:schedule.size}
+  coverage.mappings=[...details].filter(([,d])=>d.section.startsWith('firewall vip')).map(([key,d])=>({...d,name:key.slice(key.indexOf('|')+1)}))
+  coverage.calendars=[...schedules].map(name=>({name,...scheduleInfo(name),state:schedule.get(name)}))
   coverage.objects=[]
   for(const [kind,entries] of blocks)if(kind!=='policy')for(const entry of entries.values()){
     let members=[]
     try{
       members=[entry.data.member,entry.data['exclude-member']].filter(Boolean).flatMap(words)
     }catch{members=['[unparsed members]']}
-    coverage.objects.push({kind,name:entry.name,line:entry.line,members})
+    const definition=Object.entries(entry.data).filter(([k])=>['type','subnet','start-ip','end-ip','fqdn','wildcard-fqdn','associated-interface','exclude','exclude-member','protocol','protocol-number','icmptype','icmpcode','tcp-portrange','udp-portrange','sctp-portrange'].includes(k)).sort().map(([k,v])=>k+' '+v).join(' · ')
+    coverage.objects.push({kind,name:entry.name,line:entry.line,members,definition})
   }
   const metadata='uuid comment comments color visibility tagging allow-routing fabric-object category'
   function validate(obj,allowed){
@@ -225,14 +384,27 @@ function forti(s,add,coverage,evidence){
     if(!notes.length)notes.push('No additional settings flagged')
     return {notes,needs}
   }
+  function configuration(d){
+    const fields=keys=>keys.split(' ').filter(k=>d[k]!=null).map(k=>k+' '+d[k]).join(' · ')
+    return {uuid:d.uuid,sourceObjects:d.srcaddr,destinationObjects:d.dstaddr||d['internet-service-name'],serviceObjects:d.service,
+      ...d.users||d.groups?{identity:{users:tokens(d.users),groups:tokens(d.groups)}}:{},
+      inspectionFields:Object.fromEntries(['utm-status','ips-sensor','av-profile','application-list','webfilter-profile','ssl-ssh-profile','profile-group'].filter(k=>d[k]!=null).map(k=>[k,d[k].replace(/^"|"$/g,'')])),
+      inspection:fields('utm-status inspection-mode ips-sensor av-profile webfilter-profile ssl-ssh-profile dnsfilter-profile file-filter-profile emailfilter-profile profile-group profile-type'),
+      application:d['application-list'],...(d.nat||d.ippool||d.poolname)?{snat:{nat:d.nat,ippool:d.ippool,pools:tokens(d.poolname)}}:{},translation:fields('nat ippool poolname port-preserve fixedport'),
+      schedule:d.schedule?.replace(/^"|"$/g,''),logMode:d.logtraffic,
+      qualifiers:fields('srcaddr-negate dstaddr-negate service-negate users groups internet-service internet-service-name'),
+      domain:context.vdom,deviceKey:context.device}
+  }
   function readPolicy(id,policy){
     const skipped=coverage.skipped.length
     add(id,()=>modelPolicy(id,policy),'Policy '+id+' · Lines '+policy.line+'–'+policy.end)
     if(coverage.skipped.length===skipped)return
     const d=policy.data
-    coverage.partial.push({id,line:policy.line,...inspectSettings(d,id),name:d.name?.replace(/^"|"$/g,''),
+    coverage.partial.push({id,line:policy.line,...inspectSettings(d,id),...configuration(d),name:d.name?.replace(/^"|"$/g,''),
+      fromList:tokens(d.srcintf),toList:tokens(d.dstintf),observedUsage:usage.get(id),invalid:!!policy.invalid,
+      scheduleState:schedule.get(tokens(d.schedule)[0]),
       status:d.status||'enable',action:d.action||'deny',source:d.srcaddr,destination:d.dstaddr,
-      service:d.service||d['internet-service-name'],schedule:d.schedule,logging:d.logtraffic})
+      service:d.service||d['internet-service-name'],logging:d.logtraffic})
   }
   function modelPolicy(id,policy){
     const refs=new Set(),dnsObjects=new Set()
@@ -286,22 +458,27 @@ function forti(s,add,coverage,evidence){
       }
       if(obj.data.protocol==='ICMP'){
         const d=validate(obj,'protocol icmptype icmpcode')
-        check(!d.icmpcode,'ICMP code requires separate modeling')
+        check(!d.icmpcode||d.icmptype!=null&&/^\d+$/.test(d.icmpcode)&&+d.icmpcode<=255,'Invalid ICMP code or missing type')
         check(!d.icmptype||(/^\d+$/.test(d.icmptype)&&+d.icmptype<=255),'Invalid ICMP type')
-        return [{protocol:'icmp',ports:[1,65535],type:d.icmptype?+d.icmptype:undefined}]
+        return [{protocol:'icmp',ports:[1,65535],type:d.icmptype?+d.icmptype:undefined,...d.icmpcode?{code:+d.icmpcode}:{}}]
       }
       const d=validate(obj,'protocol tcp-portrange udp-portrange sctp-portrange')
       check(!d.protocol||d.protocol==='TCP/UDP/SCTP','Unsupported custom service protocol')
       const result=[]
       for(const protocol of ['tcp','udp','sctp']){
         const raw=d[protocol+'-portrange']
-        if(raw)for(const ports of portRanges(list(raw).join(',')))result.push({protocol,ports})
+        if(raw)for(const part of list(raw)){
+          const sides=part.split(':')
+          check(sides.length<=2&&sides.every(v=>/^\d+(-\d+)?$/.test(v)),'Invalid service port pair')
+          const source=sides[1]||(protocol!=='sctp'&&defaultSource)
+          result.push({protocol,ports:portRanges(sides[0])[0],...source&&source!=='1-65535'?{sourcePorts:portRanges(source)[0]}:{}})
+        }
       }
       check(result.length,'Service lacks supported ports')
       return result
     }
     // These settings affect processing after the ordered IPv4 policy match.
-    const processing='ippool poolname port-preserve fixedport auto-asic-offload anti-replay traffic-shaper traffic-shaper-reverse tcp-mss-sender tcp-mss-receiver'
+    const processing='ippool poolname port-preserve fixedport auto-asic-offload anti-replay traffic-shaper traffic-shaper-reverse tcp-mss-sender tcp-mss-receiver dnsfilter-profile file-filter-profile emailfilter-profile profile-group profile-type'
     const internet=policy.data['internet-service']==='enable'
     const d=validate(policy,'name srcintf dstintf srcaddr dstaddr srcaddr-negate dstaddr-negate action schedule service logtraffic logtraffic-start status nat utm-status ssl-ssh-profile av-profile webfilter-profile ips-sensor application-list inspection-mode '+processing+(internet?' internet-service internet-service-name':''))
     const one=k=>{const x=list(d[k]);check(x.length===1,'Expected one '+k);return x[0]}
@@ -332,16 +509,26 @@ function forti(s,add,coverage,evidence){
       raw=list(d.service).flatMap(x=>resolve(x,true))
     }
     const serviceSet=raw.some(x=>x.protocol==='any')?[{protocol:'any',ports:[1,65535]}]:
-      ['tcp','udp','sctp'].flatMap(protocol=>unionRanges(raw.filter(x=>x.protocol===protocol).map(x=>x.ports)).map(ports=>({protocol,ports})))
+      ['tcp','udp','sctp'].flatMap(protocol=>pairedServices(raw,protocol))
     if(serviceSet[0]?.protocol!=='any'){
-      const types=new Set(raw.filter(x=>x.protocol==='icmp').map(x=>x.type))
-      for(const type of types.has(undefined)?[undefined]:[...types].sort((a,b)=>a-b))
-        serviceSet.push({protocol:'icmp',ports:[1,65535],type})
+      const icmp=raw.filter(x=>x.protocol==='icmp'),types=new Set(icmp.map(x=>x.type))
+      for(const type of types.has(undefined)?[undefined]:[...types].sort((a,b)=>a-b)){
+        const codes=new Set(icmp.filter(x=>x.type===type).map(x=>x.code))
+        for(const code of codes.has(undefined)?[undefined]:[...codes].sort((a,b)=>a-b))
+          serviceSet.push({protocol:'icmp',ports:[1,65535],type,...code!=null?{code}:{}})
+      }
     }
     check(sources.length&&destinations.length&&serviceSet.length,'Empty resolved match')
     check(sources.length*destinations.length*serviceSet.length<=500000,'Policy exceeds the normalized region storage limit')
     const first=serviceSet[0]
-    return {id,...usage.get(id),dnsObjects:[...dnsObjects],name:d.name?.replace(/^"|"$/g,''),from:one('srcintf'),to:one('dstintf'),
+    const interfaces=k=>{
+      const names=[...new Set(list(d[k]))].sort()
+      check(names.length&&names.every(Boolean)&&(!names.includes('any')||names.length===1),'Ambiguous interface selection')
+      return names
+    }
+    const fromList=interfaces('srcintf'),toList=interfaces('dstintf')
+    check(sources.length*destinations.length*serviceSet.length*fromList.length*toList.length<=500000,'Interface expansion exceeds storage limit')
+    return {id,...configuration(d),...usage.get(id),dnsObjects:[...dnsObjects],name:d.name?.replace(/^"|"$/g,''),fromList,toList,from:fromList.join(', '),to:toList.join(', '),
       sources,destinations,serviceSet,source:addressesText(sources),destination:addressesText(destinations),
       action:d.action||'deny',protocol:first.protocol,port:['any','icmp'].includes(first.protocol)?'any':rangeText(first.ports),
       serviceLabel:serviceText({serviceSet}),enabled:d.status==='disable'?'no':'yes',

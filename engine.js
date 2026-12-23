@@ -43,8 +43,8 @@ function csvRows(s,columns){
   }
   check(!quoted,'Unclosed CSV field')
   const header=rows.shift()?.map(k=>k.toLowerCase())||[]
-  const fields='source destination protocol port action id name enabled logging policy from to hits days owner expires'.split(' ')
-  if(columns)check(header.join(',')===columns.join(',')&&header.length===columns.length,'Use the exported evidence CSV columns in their original order.')
+  const fields='source destination protocol port action id name enabled logging policy from to hits days owner expires justification modified changedby firsthit lasthit reset criticality'.split(' ')
+  if(columns)check(header.join(',')===columns.join(',')&&header.length===columns.length,'Use the exported '+(columns[0]==='name'?'device':'evidence')+' CSV columns in their original order.')
   else{
     check(fields.slice(0,5).every(k=>header.includes(k)),'CSV needs source, destination, protocol, port and action')
     check(new Set(header).size===header.length&&header.every(k=>fields.includes(k)),'Unexpected or repeated CSV column. Use the template.')
@@ -79,11 +79,18 @@ function asa(line){
   check(!w.length||/^log( (disable|default|[0-7]|informational|warnings))?( interval \d+)?$/.test(w.join(' ')),'Unsupported ACL qualifier')
   return {policy,action,protocol,source,destination,port,enabled,logging}
 }
-function pan(s,add){
+function pan(s,add,domain){
   check(!/<!DOCTYPE/i.test(s),'DOCTYPE unsupported')
   const xml=new DOMParser().parseFromString(s,'application/xml')
   check(!xml.querySelector('parsererror'),'Invalid XML')
-  const groups=xml.querySelectorAll('security > rules, rules:root')
+  let root=xml
+  const systems=[...xml.querySelectorAll('vsys > entry')]
+  if(domain&&systems.length){
+    const selected=systems.filter(x=>x.getAttribute('name')===domain)
+    check(selected.length===1,'The selected virtual system must occur exactly once in this XML.')
+    root=selected[0]
+  }
+  const groups=root.querySelectorAll('security > rules, rules:root')
   check(groups.length===1,'Provide a single security rules section')
   for(const e of groups[0].children)add(e.getAttribute('name'),()=>{
     const val=k=>e.querySelector(':scope > '+k)?.textContent.trim()
@@ -100,20 +107,52 @@ function pan(s,add){
   })
   return xml
 }
-function parsePolicy(input,evidence){
-  const s=input.replace(/\r\n?/g,'\n').replace(/^\uFEFF/,''),rules=[],warnings=[],coverage={outside:[],skipped:[]}
+function parsePolicy(input,evidence,context={}){
+  let s=input.replace(/\r\n?/g,'\n').replace(/^\uFEFF/,'')
+  const rules=[],warnings=[],coverage={outside:[],skipped:[]}
+  if(context.collectedUTC){
+    const time=Date.parse(context.collectedUTC)
+    check(Number.isFinite(time)&&context.collectedUTC.endsWith('Z')&&time<=Date.now()+60000,'Check the configuration capture time in UTC.')
+    coverage.collectedUTC=new Date(time).toISOString()
+  }
+  const detected=s.trimStart().startsWith('<')?'PAN-OS':/^\s*config firewall policy\b/m.test(s)?'FortiGate':/^\s*access-list\s/m.test(s)?'Cisco ASA':'CSV'
+  if(context.expected)check(detected===context.expected,'Expected '+context.expected+' for this selection. '+(detected==='CSV'?'No matching native policy section was found.':'The file looks like '+detected+'.')+' Check the device and export format.')
+  if(context.registration){
+    check(context.registration.platform===detected,'Device and import format disagree.')
+    coverage.registration=context.registration
+  }
+  if(context.domain)coverage.domain=context.domain
+  if(context.device)coverage.deviceKey=context.device
   let total=0,format,xml
   function add(label,read,location){
     check(++total<=100000,'This import exceeds 100,000 rules. Split it by independent policy.')
     try{
       const r=read()
+      if(context.device)r.deviceKey=context.device
+      if(context.registration)r.registrationId=context.registration.id
+      if(context.domain)r.domain=context.domain
       r.location=r.location||location||'Record '+total
       r.stableId=r.id||(format==='PAN-OS'?r.name:null)
       r.index=total;r.id=r.stableId||String(total);r.name=r.name||'Rule '+r.id
+      for(const field of ['modified','firsthit','lasthit','reset'])if(r[field]){
+        check(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(r[field])&&Number.isFinite(Date.parse(r[field]))&&new Date(r[field]).toISOString().replace('.000','')===r[field],'Expected UTC timestamp for '+field)
+      }
+      check(!r.criticality||['Low','Moderate','High','Critical'].includes(r.criticality),'Unknown asset criticality')
+      check(!r.firsthit||!r.lasthit||r.firsthit<=r.lasthit,'First hit later than last hit')
       if(r.hits || r.days){
         check(/^\d+$/.test(r.hits)&&Number.isSafeInteger(+r.hits)&&/^\d+$/.test(r.days)&&+r.days>0&&+r.days<=36500,'Provide nonnegative hits and positive observation days')
         r.hits=Number(r.hits)
         r.days=Number(r.days)
+        const cutoff=Date.parse(coverage.collectedUTC)
+        const start=cutoff-r.days*86400000
+        if(r.reset&&(!Number.isFinite(cutoff)||Date.parse(r.reset)>start))
+          r.counterIssue='Reset within the reported window or missing capture time'
+        if([r.firsthit,r.lasthit].some(t=>t&&(Date.parse(t)>cutoff||!r.hits&&(!Number.isFinite(cutoff)||Date.parse(t)>=start))))
+          r.counterIssue='Hit timestamp conflicts with reported counters or capture time'
+        if(r.counterIssue){
+          r.reportedUsage={hits:r.hits,days:r.days}
+          delete r.hits;delete r.days
+        }
       }
       if(r.expires)check(/^\d{4}-\d{2}-\d{2}$/.test(r.expires)&&Number.isFinite(Date.parse(r.expires))&&new Date(r.expires).toISOString().startsWith(r.expires),'Invalid expiry date')
       r.zoneContext=!!(r.from&&r.to)
@@ -139,10 +178,18 @@ function parsePolicy(input,evidence){
       warnings.push((location||'Record '+total)+' — '+(err instanceof TypeError?'Invalid or missing value':err.message))
     }
   }
-  if(s.trimStart().startsWith('<')){format='PAN-OS';xml=pan(s.trim(),add)}
-  else if(/^\s*config firewall policy\b/m.test(s)){format='FortiGate';forti(s,add,coverage,evidence)}
-  else if(/^\s*access-list\s/m.test(s)){
+  if(detected==='PAN-OS'){format='PAN-OS';xml=pan(s.trim(),add,context.domain)}
+  else if(detected==='FortiGate'){
+    format='FortiGate'
+    if(context.registration&&!context.vdom)check(!/^\s*config vdom\s*$/m.test(s),'This file contains VDOMs. Add a virtual FortiGate device under this root and enter the exact VDOM name.')
+    s=selectVDOM(s,context.vdom)
+    if(context.vdom)coverage.domain=context.vdom
+    forti(s,add,coverage,evidence,context)
+    if(context.registration)for(const p of coverage.partial)p.registrationId=context.registration.id
+  }
+  else if(detected==='Cisco ASA'){
     format='Cisco ASA'
+    check(!/^\s*(?:changeto\s+(?:context|system)|context\s+\S+)/mi.test(s),'Export the ASA access lists for one security context separately.')
     for(const [i,line] of s.split('\n').entries()){
       const l=line.trim()
       if(!l||l.startsWith('!')||/^access-list \S+ remark\b/.test(l))continue
@@ -151,7 +198,7 @@ function parsePolicy(input,evidence){
     }
   }else {format='CSV';for(const r of csvRows(s))add(r.id,()=>r)}
   check(evidence==null||format==='FortiGate','Supplemental evidence requires a FortiGate export.')
-  check(rules.length,warnings[0]||'No rules found')
+  check(rules.length||format==='FortiGate'&&total>0&&coverage.partial?.length===total,warnings[0]||'No rules found')
   return {format,total,rules,warnings,coverage,device:format==='CSV'?undefined:deviceBaseline(s,format,xml)}
 }
 

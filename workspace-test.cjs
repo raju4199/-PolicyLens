@@ -36,6 +36,7 @@ async function testConnectors(){
     global.fetch=async (url,options)=>{
       count++
       assert.ok(url.startsWith('https://mock.invalid/'))
+      if(count===5)assert.equal(url,'https://mock.invalid/exports/office.conf')
       assert.equal(options.redirect,'error')
       if(options.method==='POST'){
         assert.ok(!options.body.includes('private'))
@@ -54,6 +55,18 @@ async function testConnectors(){
       else assert.equal(result.data.status,201)
     }
     assert.equal(count,4)
+    const reg=await call({op:'register',devices:[{name:'Office',kind:'Firewall',platform:'Cisco ASA',ip:'192.0.2.1'}]})
+    const id=reg.data.ids[0],params={op:'connect',kind:'FIREWALL',registrationId:id}
+    const entry={id,name:'Office',owner:'test',path:'/exports/office.conf'}
+    for(const invalid of [{owner:'other'},{name:'Other'},{path:'//other.invalid/test'},{path:'/../bad'},{path:'https://mock.invalid/other'}]){
+      process.env.PL_DEVICE_PATHS=JSON.stringify([{...entry,...invalid}])
+      assert.deepEqual(ops.snapshot('test').gateways,[])
+      assert.equal((await call(params)).code,400)
+    }
+    process.env.PL_DEVICE_PATHS=JSON.stringify([entry])
+    assert.deepEqual(ops.snapshot('test').gateways,[id])
+    assert.equal((await call(params)).data.config,'fixture')
+    assert.equal(count,5)
   }finally{global.fetch=native;db.close()}
   console.log('Workspace, traffic, multi-hop NAT, control mappings, simulation and mock connector tests passed')
 }

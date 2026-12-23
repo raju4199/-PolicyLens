@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "policylens": {
+      "command": "node",
+      "args": ["./policylens-mcp.cjs", "--claude"]
+    }
+  }
+}

@@ -37,7 +37,7 @@ $('#rerun').onclick=async()=>{
   const {format,total,rules,warnings,coverage,device,source}=report
   $('#rerun').disabled=true
   try{
-    const next=await analyzeInput(structuredClone({format,total,rules,warnings,coverage,device}),currentProfile())
+    const next=await analyzeInput(structuredClone({format,total,rules,warnings,coverage,device,collection:original.collection,telemetry:original.telemetry}),currentProfile())
     next.revision=revision
     if(original===report)displayPolicy(next,source)
   }catch(e){$('#status').textContent=e.message}

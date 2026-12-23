@@ -1,0 +1,17 @@
+# Optional read-only collection. Start with both compose files.
+services:
+  portal:
+    environment:
+      PL_COLLECTION_DIR: /snapshots
+      PL_ALLOW_REPORT_EMAIL: "${PL_ALLOW_REPORT_EMAIL:-0}"
+      PL_REPORT_URL: "${PL_REPORT_URL:-}"
+      PL_REPORT_TOKEN: "${PL_REPORT_TOKEN:-}"
+      PL_COLLECTION_MINUTES: "${PL_COLLECTION_MINUTES:-60}"
+      PL_ALLOW_SCHEDULED_WEBHOOK: "${PL_ALLOW_SCHEDULED_WEBHOOK:-0}"
+    volumes:
+      - type: bind
+        source: "${PL_SNAPSHOT_PATH:?Set PL_SNAPSHOT_PATH to a dedicated snapshot directory}"
+        target: /snapshots
+        read_only: true
+        bind:
+          create_host_path: false

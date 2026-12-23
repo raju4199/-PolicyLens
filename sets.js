@@ -23,17 +23,19 @@ function addressesText(ranges){
 }
 function serviceParts(r){return r.serviceSet||[{protocol:r.protocol,ports:r.ports}]}
 function serviceText(r){
-  return serviceParts(r).map(s=>s.protocol==='icmp'&&s.type!=null?'ICMP type '+s.type:s.protocol.toUpperCase()+(s.protocol==='any'||s.protocol==='icmp'?'':' / '+(s.ports[0]===1&&s.ports[1]===65535?'any':rangeText(s.ports)))).join(', ')
+  return serviceParts(r).map(s=>s.protocol==='icmp'&&s.type!=null?'ICMP type '+s.type+(s.code!=null?' code '+s.code:''):s.protocol.toUpperCase()+(s.protocol==='any'||s.protocol==='icmp'?'':' / '+(s.ports[0]===1&&s.ports[1]===65535?'any':rangeText(s.ports))+(s.sourcePorts?' from '+rangeText(s.sourcePorts):''))).join(', ')
 }
 function fullAddress(sets){return sets.length===1&&sets[0][0]===0&&sets[0][1]===4294967295}
 function ruleParts(r){
   return {sources:r.sources||[r.src],destinations:r.destinations||[r.dst],services:serviceParts(r)}
 }
+function interfacesOf(r,key){return r[key+'List']||[r[key]]}
 function containsPacket(r,packet){
-  if(r.policy!==packet.policy||!['from','to'].every(k=>r[k]==='any'||r[k]===packet[k]))return false
+  if(r.policy!==packet.policy||!['from','to'].every(k=>r[k]==='any'||interfacesOf(r,k).includes(packet[k])))return false
   const {sources,destinations,services}=ruleParts(r)
   return sources.some(p=>overlapRange(p,packet.src))&&destinations.some(p=>overlapRange(p,packet.dst))&&
-    services.some(s=>(s.protocol==='any'||s.protocol===packet.protocol)&&overlapRange(s.ports,packet.ports))
+    services.some(s=>(s.protocol==='any'||s.protocol===packet.protocol)&&(s.type==null||s.type===packet.icmpType)&&
+      (s.code==null||s.code===packet.icmpCode)&&(!s.sourcePorts||packet.sourcePort>=s.sourcePorts[0]&&packet.sourcePort<=s.sourcePorts[1])&&overlapRange(s.ports,packet.ports))
 }
 // Subtract a box by peeling off disjoint slabs around its intersection.
 function subtractBox(box,cut,out){
@@ -52,15 +54,15 @@ function subtractBox(box,cut,out){
 // Index bounding boxes, then sort candidates back into the original evaluation order.
 // The index only discards provably disjoint rules. Subtraction still decides coverage.
 function spatialIndex(entries){
-  const bounds=Array.from({length:6},()=>[Infinity,-Infinity])
-  for(const e of entries)for(let i=0;i<6;i++){
+  const bounds=Array.from({length:entries[0].bounds.length},()=>[Infinity,-Infinity])
+  for(const e of entries)for(let i=0;i<bounds.length;i++){
     const a=e.bounds[i],b=bounds[i]
     if(a[0]<b[0])b[0]=a[0]
     if(a[1]>b[1])b[1]=a[1]
   }
   if(entries.length<=16)return {bounds,entries}
   let axis=0,best=0
-  for(let i=0;i<6;i++){
+  for(let i=0;i<bounds.length;i++){
     const span=bounds[i][1]-bounds[i][0]
     if(!span)continue
     let lo=Infinity,hi=-Infinity
@@ -78,7 +80,7 @@ function spatialIndex(entries){
   return {bounds,left:spatialIndex(entries.slice(0,mid)),right:spatialIndex(entries.slice(mid))}
 }
 function nearby(node,target,out){
-  for(let k=0;k<6;k++)if(!overlapRange(node.bounds[k],target[k]))return
+  for(let k=0;k<target.length;k++)if(!overlapRange(node.bounds[k],target[k]))return
   if(node.entries){
     for(const e of node.entries)if(e.active&&e.bounds.every((x,k)=>overlapRange(x,target[k])))out.push(e)
   }else{
@@ -98,12 +100,13 @@ function volume(box,clip=box){
 function firstMatchModel(rules,matrix=[]){
   const zones=new Map()
   // Zero represents every zone not explicitly named in the snapshot.
-  for(const r of rules)for(const z of [r.from,r.to])if(z!=='any'&&!zones.has(z))zones.set(z,zones.size+1)
+  for(const r of rules)for(const key of ['from','to'])for(const z of interfacesOf(r,key))if(z!=='any'&&!zones.has(z))zones.set(z,zones.size+1)
   for(const edge of matrix)for(const z of [edge.from,edge.to])if(!zones.has(z))zones.set(z,zones.size+1)
   const zone=z=>z==='any'?[0,zones.size]:[zones.get(z),zones.get(z)]
   // Reserve one coordinate per ICMP type and one for other IP protocols.
-  const proto={tcp:[1,1],udp:[2,2],sctp:[3,3],icmp:[4,259],any:[1,260]}
-  const protocolRange=s=>s.protocol==='icmp'&&s.type!=null?[4+s.type,4+s.type]:proto[s.protocol]
+  const proto={tcp:[1,1],udp:[2,2],sctp:[3,3],icmp:[4,65539],any:[1,65540]}
+  const protocolRange=s=>s.protocol==='icmp'&&s.type!=null?[4+s.type*256+(s.code??0),4+s.type*256+(s.code??255)]:proto[s.protocol]
+  const sourceRange=s=>s.sourcePorts||[1,65535]
   const history=new Map()
   const entries=new Map()
   let stored=0
@@ -111,8 +114,9 @@ function firstMatchModel(rules,matrix=[]){
     if(r.enabled!=='yes')continue
     const {sources,destinations,services}=ruleParts(r)
     const envelope=xs=>xs.reduce(([a,b],[c,d])=>[Math.min(a,c),Math.max(b,d)])
-    const bounds=[envelope(sources),envelope(destinations),envelope(services.map(s=>s.ports)),envelope(services.map(protocolRange)),zone(r.from),zone(r.to)]
-    const entry={rule:r,bounds,active:false}
+    const from=interfacesOf(r,'from').map(zone),to=interfacesOf(r,'to').map(zone)
+    const bounds=[envelope(sources),envelope(destinations),envelope(services.map(s=>s.ports)),envelope(services.map(protocolRange)),envelope(from),envelope(to),envelope(services.map(sourceRange))]
+    const entry={rule:r,bounds,from,to,active:false}
     entries.set(r,entry)
     if(!history.has(r.policy))history.set(r.policy,{list:[],disjoint:true})
     history.get(r.policy).list.push(entry)
@@ -121,9 +125,10 @@ function firstMatchModel(rules,matrix=[]){
   return r=>{
     const {sources,destinations,services}=ruleParts(r)
     const boxes=[]
-    for(const a of sources)for(const b of destinations)for(const s of services)
-      boxes.push([a,b,s.ports,protocolRange(s),zone(r.from),zone(r.to)])
     const entry=entries.get(r),group=history.get(r.policy)
+    check(sources.length*destinations.length*services.length*entry.from.length*entry.to.length<=500000,'Rule exceeds the normalized region storage limit')
+    for(const a of sources)for(const b of destinations)for(const s of services)
+      for(const from of entry.from)for(const to of entry.to)boxes.push([a,b,s.ports,protocolRange(s),from,to,sourceRange(s)])
     const blockers=[],earlier=[]
     if(group.tree){
       nearby(group.tree,entry.bounds,earlier)
@@ -175,7 +180,8 @@ function firstMatchModel(rules,matrix=[]){
       }
       if(contributed){
         const p=prior.rule
-        blockers.push({index:p.index,id:p.id,action:p.action,location:p.location})
+        const differences=['translation','inspection','application','logMode','logging','schedule','qualifiers','nat'].filter(k=>p[k]!==r[k])
+        blockers.push({index:p.index,id:p.id,action:p.action,location:p.location,...differences.length?{differences}:{}})
         if(blockers.length===1&&!remaining.length)duplicate=JSON.stringify(prior.boxes)===JSON.stringify(boxes)
         if(p.action!==r.action&&boxes.length===1&&prior.boxes.every(box=>box.every(([a,b],i)=>boxes[0][i][0]<=a&&boxes[0][i][1]>=b)))generalized=true
       }

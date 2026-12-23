@@ -1,0 +1,3 @@
+[mcp_servers.policylens]
+command = "node"
+args = ["./policylens-mcp.cjs", "--codex"]

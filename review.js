@@ -20,6 +20,7 @@ function assess(report,today,profile){
     const match=r.enabled==='yes'?compare(r):{relation:'Disabled',blockers:[]}
     r.relation=match.relation
     r.blockers=match.blockers
+    r.processingDifferences=[...new Set(match.blockers.flatMap(b=>b.differences||[]))]
     r.confidence=report.warnings.length?'Provisional':'Modeled'
     r.location=r.location||'Record '+r.index
     r.excepted=[]
@@ -41,7 +42,7 @@ function assess(report,today,profile){
     if(r.enabled==='no')flag('Disabled rule','Excluded from matching. Check ownership and whether the rule can be retired.')
     else if(match.full){
       const title=match.opposite?'Shadowed rule':match.duplicate?'Duplicate match':'Redundant rule'
-      flag(title,match.relation+'. Earlier records '+earlier+' cover the entire match. No packet reaches this rule in the model. Verify logging, inspection and policy intent before changes.')
+      flag(title,match.relation+'. Earlier records '+earlier+' cover the entire match. No packet reaches this rule in the model. '+(r.processingDifferences.length?'Processing differs in '+r.processingDifferences.join(', ')+'. Do not assume interchangeability. ':'')+'Verify logging, inspection and policy intent before changes.')
     }else{
       const fallback=r.action==='Deny'&&allService&&allSrc&&allDst
       if(!fallback&&match.opposite)flag('Partial overlap',match.relation+' with '+earlier+'. Some traffic still reaches this rule. Verify intended exceptions.')
@@ -59,9 +60,9 @@ function assess(report,today,profile){
           if(ports.length)flag('Sensitive TCP ports','Configured for TCP '+ports.map(p=>rangeText(p)).join(', ')+'. Verify earlier exclusions and restrict access to approved clients.')
         }
       }
-      if(r.logging==='no')flag('Logging disabled','Review audit requirements and enable appropriate session logging.')
     }
     if(r.enabled==='yes'){
+      if(r.logging==='no')flag('Logging disabled','Review audit requirements and enable appropriate session logging.')
       if(!r.owner)flag('Missing owner','Assign a business owner to review this rule.')
       if(r.logging==='unknown')flag('Logging unknown','Verify the actual logging configuration.')
       if(typeof r.hits!=='number'||r.days<profile.minDays)flag('Insufficient usage data','Supply counters for at least '+profile.minDays+' days.')

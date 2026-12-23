@@ -18,22 +18,41 @@ db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS users(name TEXT PR
 const derive=(p,s)=>promisify(crypto.scrypt)(p,s,32,{N:131072,r:8,p:1,maxmem:192*1024*1024})
 const token=()=>crypto.randomBytes(32).toString('base64url')
 const sessions=new Map(),attempts=new Map()
-const ops=require('./operations.cjs')(db,sessions,derive,token)
+const ops=require('./operations.cjs')(db,sessions,derive,token,s=>chatAccounts.drop(s))
+if(!db.prepare('PRAGMA table_info(audits)').all().some(c=>c.name==='device_id'))db.exec('ALTER TABLE audits ADD COLUMN device_id INTEGER')
+db.exec('CREATE INDEX IF NOT EXISTS device_history ON audits(owner,device_id,id)')
+function saveAudit(owner,label,format,count,high,skipped,payload,deviceId=null){
+  const next=db.prepare("SELECT 1+max(coalesce((SELECT max(id) FROM audits),0),coalesce((SELECT value FROM preferences WHERE key='lastAudit'),0)) AS id").get().id
+  db.prepare("INSERT OR REPLACE INTO preferences VALUES('lastAudit',?)").run(next)
+  db.prepare('INSERT INTO audits(id,owner,label,saved,format,rules,high,skipped,payload,device_id) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(next,owner,label,new Date().toISOString(),format,count,high,skipped,payload,deviceId)
+  return next
+}
+const collection=require('./collector.cjs').monitor(db,ops,libraryFor,saveAudit)
+const streams=require('./stream.cjs').createStreams(db,ops)
+const modelChat=require('./chat-gateway.cjs')
+const chatAccounts=modelChat.accounts()
+const sendChat=modelChat.gateway(db,ops,chatAccounts)
+const pairing=modelChat.pairing(db,sessions)
 const ttl=30*60*1000
 const secure=!!env.TLS_CERT
 const cookie=secure?'__Host-policy':'policy'
 const host=env.HOST_IP||'127.0.0.1',port=Number(env.PORT||8834)
 const expiry=setInterval(()=>{
-  for(const [key,s] of sessions)if(s.until<Date.now())sessions.delete(key)
+  for(const [key,s] of sessions){
+    if(s.until<Date.now()){chatAccounts.drop(s);sessions.delete(key)}
+    else chatAccounts.status(s)
+  }
   for(const [key,s] of attempts)if(s.until<Date.now())attempts.delete(key)
 },60000)
 expiry.unref()
 const types={html:'text/html',js:'application/javascript',css:'text/css',csv:'text/csv',md:'text/plain'}
-const allowed='analysis-worker.js index.html audit.css app.js engine.js sets.js public-catalog.js device.js fortigate.js library.js governance.js profiles.js review.js audit.js views.js portal.js workspace.js workflows.js workspace.css portal.css DEPLOY.md README.md sample.csv baseline.csv'.split(' ')
+const allowed='chat-core.js chat-ui.js chat.css live.js policy-context.js fleet.js device-setup.js insights.js overview.js telemetry.js insights.css analysis-worker.js index.html audit.css app.js engine.js sets.js public-catalog.js device.js fortigate.js library.js governance.js profiles.js review.js audit.js views.js portal.js workspace.js workflows.js workspace.css portal.css DEPLOY.md README.md USER_GUIDE.md OPERATIONS.md CHAT.md sample.csv baseline.csv'.split(' ')
 let busy=false
 function validReport(r){
   const rank=n=>Number.isInteger(n)&&n>=0&&n<=5
-  return r&&['CSV','Cisco ASA','PAN-OS','FortiGate'].includes(r.format)&&Array.isArray(r.rules)&&r.rules.length>0&&r.rules.length<=100000&&
+  return r&&['CSV','Cisco ASA','PAN-OS','FortiGate'].includes(r.format)&&Array.isArray(r.rules)&&r.total>0&&r.total<=100000&&
+    (r.rules.length||r.format==='FortiGate'&&r.coverage?.partial?.length===r.total)&&
     Array.isArray(r.warnings)&&Array.isArray(r.openPolicies)&&r.total===r.rules.length+r.warnings.length&&
     typeof r.reviewDate==='string'&&/^\d{4}-\d\d-\d\d$/.test(r.reviewDate)&&r.rules.every(x=>x&&Number.isInteger(x.index)&&rank(x.rank)&&
       ['Allow','Deny'].includes(x.action)&&['any','tcp','udp','icmp','sctp'].includes(x.protocol)&&typeof x.port==='string'&&/^(any|\d+(-\d+)?)$/.test(x.port)&&
@@ -47,6 +66,33 @@ async function serve(req,res){
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
   const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
   const fail=(status,error)=>reply(status,{error})
+  if(url==='/api/mcp'){
+    if(!secure||req.method!=='POST'||req.headers.origin||req.headers.cookie||req.headers['content-type']!=='application/json')return fail(403,'Local MCP bridge required.')
+    try{
+      let size=0
+      const parts=[]
+      for await(const chunk of req){
+        if((size+=chunk.length)>4096)return fail(413,'Request too large')
+        parts.push(chunk)
+      }
+      return pairing.request(req.headers.authorization,JSON.parse(Buffer.concat(parts).toString('utf8')),reply,fail)
+    }catch{return fail(400,'Invalid MCP request or saved report.')}
+  }
+  const ingest=url.match(/^\/api\/ingest\/([\w-]{1,100})$/)
+  if(ingest){
+    if(!secure||req.method!=='POST'||req.headers.origin||req.headers['content-type']!=='application/json')return fail(403,'HTTPS collector required')
+    try{
+      const source=streams.authenticate(ingest[1],req.headers.authorization)
+      if(!source)return fail(403,'Collector unavailable')
+      const chunks=[]
+      let n=0
+      for await(const chunk of req){
+        if((n+=chunk.length)>2000000)return fail(413,'Split this batch')
+        chunks.push(chunk)
+      }
+      return reply(200,streams.ingest(source,JSON.parse(Buffer.concat(chunks).toString('utf8'))))
+    }catch{return fail(400,'Invalid telemetry batch or source')}
+  }
   const sid=(req.headers.cookie||'').split('; ').find(v=>v.startsWith(cookie+'='))?.split('=')[1]
   const session=sessions.get(sid)
   const user=session?.until>Date.now()?session.user:null
@@ -73,8 +119,18 @@ async function serve(req,res){
       return row?reply(200,JSON.parse(row.payload)):fail(404,'Checklist unavailable')
     }
     if(url==='/api/workspace')return reply(200,ops.snapshot(user))
+    if(url==='/api/chat'){
+      const admin=ops.roleOf(user)==='admin'
+      return reply(200,{providers:admin?modelChat.configured():[],canLink:secure&&ops.roleOf(user)!=='viewer',
+        accounts:admin&&secure?{...chatAccounts.status(session),codexAvailable:!!env.PL_CODEX_SOCKET}:null,links:pairing.status(sid)})
+    }
+    if(url==='/api/monitor')return reply(200,collection.status(user))
+    if(url==='/api/live'||url.startsWith('/api/live?')){
+      try{return reply(200,streams.read(user,new URLSearchParams(url.split('?')[1])))}
+      catch{return fail(400,'Check telemetry source and device settings.')}
+    }
     if(url==='/api/library')return reply(200,libraryFor(user))
-    if(url==='/api/audits')return reply(200,db.prepare('SELECT id,label,saved,format,rules,high,skipped FROM audits WHERE owner=? ORDER BY id DESC').all(user))
+    if(url==='/api/audits')return reply(200,db.prepare("SELECT a.id,label,saved,format,rules,high,skipped,device_id AS deviceId,json_extract(d.data,'$.name') AS deviceName FROM audits a LEFT JOIN resources d ON d.id=a.device_id AND d.owner=a.owner AND d.category='appliance' WHERE a.owner=? ORDER BY a.id DESC").all(user))
     const id=url.match(/^\/api\/audits\/(\d+)$/)?.[1]
     if(id){
       const row=db.prepare('SELECT payload FROM audits WHERE id=? AND owner=?').get(id,user)
@@ -92,6 +148,23 @@ async function serve(req,res){
   try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{return fail(400,'Invalid JSON')}
   if(!body)return fail(400,'Missing data')
   if(user&&ops.roleOf(user)==='viewer'&&url!=='/api/logout'&&url!=='/api/login')return fail(403,'Viewer access is read only')
+  if(url==='/api/chat/link'&&secure)return pairing.link(sid,body,reply,fail)
+  if(url==='/api/chat/account'){
+    if(!secure||ops.roleOf(user)!=='admin')return fail(403,'A signed-in administrator and HTTPS are required.')
+    return chatAccounts.connect(session,body,reply,fail)
+  }
+  if(url==='/api/chat')return sendChat(user,body,reply,fail,session)
+  if(url==='/api/monitor'){
+    if(ops.roleOf(user)!=='admin')return fail(403,'Administrator access required')
+    if(body.sync===true){
+      if(!env.PL_COLLECTION_DIR)return fail(400,'No collection sources configured')
+      if(collection.status(user).busy)return fail(409,'A collection is already running')
+      collection.sync(user).catch(()=>console.error('Collection could not complete'))
+      return reply(202,{started:true})
+    }
+    if(!Number.isSafeInteger(body.id)||!collection.acknowledge(user,body.id))return fail(400,'Select an open alert')
+    return reply(200,{ok:true})
+  }
   if(url==='/api/checklists'){
     if(Number.isSafeInteger(body.remove)){
       db.prepare('DELETE FROM checklists WHERE id=? AND owner=?').run(body.remove,user)
@@ -131,23 +204,32 @@ async function serve(req,res){
     try{hash=await derive(body.password,row?.salt||token())}finally{busy=false}
     if(!row||!crypto.timingSafeEqual(hash,row.hash))return fail(401,'Incorrect username or password')
     attempts.delete(ip)
+    chatAccounts.drop(session)
     sessions.delete(sid)
     const key=token()
     sessions.set(key,{user:row.name,until:Date.now()+ttl})
     setCookie(key)
     return reply(200,{user:row.name})
   }
-  if(url==='/api/logout'){sessions.delete(sid);setCookie('');return reply(200,{ok:true})}
+  if(url==='/api/logout'){chatAccounts.drop(session);sessions.delete(sid);setCookie('');return reply(200,{ok:true})}
   if(url==='/api/audits'){
     const {label,report}=body
     if(typeof label!=='string'||!label.trim()||label.length>120||!validReport(report))return fail(400,'Invalid label or audit')
-    const next=db.prepare("SELECT 1+max(coalesce((SELECT max(id) FROM audits),0),coalesce((SELECT value FROM preferences WHERE key='lastAudit'),0)) AS id").get().id
-    db.prepare("INSERT OR REPLACE INTO preferences VALUES('lastAudit',?)").run(next)
-    const result=db.prepare('INSERT INTO audits(id,owner,label,saved,format,rules,high,skipped,payload) VALUES(?,?,?,?,?,?,?,?,?)')
-      .run(next,user,label.trim(),new Date().toISOString(),report.format,report.rules.length,report.rules.filter(r=>r.rank>=4).length,report.warnings.length,JSON.stringify(report))
-    return reply(201,{id:result.lastInsertRowid})
+    const binding=report.coverage?.registration
+    if(binding!=null){
+      const d=ops.registration(user,binding.id)
+      const matches=r=>r.deviceKey===d.name&&(r.domain||'')===d.domain&&r.registrationId===d.id
+      const partial=report.coverage.partial||[]
+      if(!d||d.platform!==report.format||report.coverage.deviceKey!==d.name||(report.coverage.domain||'')!==d.domain||
+        !report.rules.every(matches)||!Array.isArray(partial)||!partial.every(r=>r&&matches(r)))
+        return fail(400,'Check the registered device, format and virtual scope. Reimport the correct export.')
+      report.coverage.registration=d
+    }
+    const id=saveAudit(user,label.trim(),report.format,report.rules.length,report.rules.filter(r=>r.rank>=4).length,report.warnings.length,JSON.stringify(report),binding?.id)
+    return reply(201,{id})
   }
   if(url==='/api/remove'&&Number.isSafeInteger(body.id)){
+    db.prepare('DELETE FROM collection_runs WHERE audit=? AND owner=?').run(body.id,user)
     db.prepare('DELETE FROM audits WHERE id=? AND owner=?').run(body.id,user)
     return reply(200,{ok:true})
   }
@@ -155,6 +237,19 @@ async function serve(req,res){
 }
 async function main(){
   const [, ,cmd,name]=process.argv
+  if(cmd==='backup'){
+    const folder=path.join(dir,'private-backup')
+    fs.mkdirSync(folder,{mode:0o700,recursive:true})
+    const file=path.join(folder,'portal-'+Date.now()+'-'+crypto.randomUUID()+'.sqlite')
+    await require('node:sqlite').backup(db,file)
+    const snapshot=new DatabaseSync(file,{readOnly:true})
+    try{
+      if(snapshot.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')
+        throw Error('Backup failed its integrity check')
+    }finally{snapshot.close()}
+    console.log(file)
+    return
+  }
   if(cmd==='grant-admin'){
     if(!db.prepare("UPDATE users SET role='admin' WHERE name=?").run(name).changes)throw Error('Unknown account')
     console.log('Role updated. Restart the service to invalidate sessions.')
@@ -178,6 +273,8 @@ async function main(){
   const handler=(req,res)=>serve(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500);res.end()})
   const server=secure?require('node:https').createServer({cert:fs.readFileSync(env.TLS_CERT),key:fs.readFileSync(env.TLS_KEY)},handler):require('node:http').createServer(handler)
   server.requestTimeout=30000
+  collection.start()
+  streams.start()
   server.listen(port,host,()=>console.log('PolicyLens '+(secure?'https':'http')+'://'+host+':'+server.address().port))
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1})

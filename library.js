@@ -87,7 +87,8 @@ function customMatcher(c){
   const ports=c.ports==='*'?null:portRanges(c.ports)
   const addresses=['source','destination'].map(k=>c[k]==='*'?null:readNetwork(c[k]))
   return r=>{
-    if(['action','policy','from','to'].some(k=>c[k]!=='*'&&c[k]!==r[k]))return false
+    if(['action','policy'].some(k=>c[k]!=='*'&&c[k]!==r[k]))return false
+    if(['from','to'].some(k=>c[k]!=='*'&&!interfacesOf(r,k).includes(c[k])))return false
     if(!serviceParts(r).some(s=>(c.protocol==='*'||s.protocol==='any'||c.protocol===s.protocol)&&
         (!ports||(s.protocol!=='icmp'&&ports.some(p=>overlapRange(p,s.ports))))))return false
     return addresses.every((range,i)=>{
@@ -100,6 +101,9 @@ function customMatcher(c){
 function exceptionKey(format,r,c,p){
   return JSON.stringify([format,r.policy,r.stableId||r.index,r.name,r.from,r.to,r.source,r.destination,
     r.protocol,r.serviceLabel||r.port,r.action,r.enabled,r.logging,c.id,c.rank,c.id.startsWith('Z-')?[c.from,c.to,c.mode,c.ports]:c.id.startsWith('C-')?c:null,
-    c.id==='PL-005'?p.ports:null,['PL-013','PL-018'].includes(c.id)?r.expires:null])
+    c.id==='PL-005'?p.ports:null,['PL-013','PL-018'].includes(c.id)?r.expires:null,
+    ...[r.deviceKey,r.domain,r.uuid,r.inspection,r.application,r.translation,r.schedule,r.qualifiers].some(Boolean)?
+      [r.deviceKey,r.domain,r.uuid,r.inspection,r.application,r.translation,r.schedule,r.qualifiers]:[],
+    ...r.registrationId?[r.registrationId]:[]])
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={standardProfile,validateLibrary}

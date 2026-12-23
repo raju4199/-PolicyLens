@@ -1,0 +1,9 @@
+FROM node:24-alpine
+RUN npm install --prefix /opt/runtime --ignore-scripts --no-audit --no-fund @openai/codex@0.180.0 \
+ && /opt/runtime/node_modules/.bin/codex --version \
+ && mkdir -p /run/policylens && chown node:node /run/policylens
+RUN ln -s /opt/runtime/node_modules/@openai/codex-linux-*/vendor/*/bin/codex /opt/codex && /opt/codex --version
+USER node
+WORKDIR /opt
+COPY codex-worker.cjs ./
+CMD ["node", "codex-worker.cjs"]

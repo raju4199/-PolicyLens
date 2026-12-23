@@ -1,5 +1,44 @@
 # PolicyLens deployment guide
 
+## Device export paths
+
+Register devices in the portal before connecting any sources. Inventory entries store metadata only. Manual uploads work with the default deployment. No management address entered in the browser becomes a network destination.
+
+For on-demand gateway imports, an administrator can set PL_FIREWALL_URL to an approved HTTPS export gateway. The standalone Integrations action reads that fixed URL. For each registered device, add an explicit mapping in PL_DEVICE_PATHS. Get the numeric ID from **Device inventory → Details**. Use the exact account and device name. Example entries in a private Compose .env file follow.
+
+```dotenv
+PL_FIREWALL_URL=https://gateway.example.invalid/exports/default.conf
+PL_DEVICE_PATHS='[{"owner":"admin","id":7,"name":"Branch","path":"/exports/branch.conf"}]'
+```
+
+Recreate the container after editing the environment. Paths must start with a single slash and contain only letters, digits, underscores, hyphens, periods and slashes. Use a single approved gateway origin. The existing PL_FIREWALL_TOKEN, when configured, is shared with that gateway. The device page offers **Import from configured gateway** to the owning administrator for valid mappings only. The gateway must return a supported sanitized policy file. Verify the gateway's association with the device and virtual scope before use. No automatic login to a firewall, device discovery or syslog reception occurs.
+
+## Scheduled snapshot collection
+
+Default Docker startup leaves collection and automatic delivery off. The optional overlay adds a read-only host directory. Place only approved, sanitized snapshots there, outside the project and outside version control. Only the designated existing portal administrator owns the resulting reports. Files must be readable by the container's node user. Directory access and write permission are privileged because anyone changing source definitions controls what is collected.
+
+Create `sources.json` in that directory. For example, a directory with `branch.conf` and the following manifest will collect a single device.
+
+```json
+[{"key":"branch","device":"Branch","group":"West","owner":"admin","highThreshold":1,"expectLogs":false}]
+```
+
+Set `PL_SNAPSHOT_PATH` to the absolute host directory in the deployment environment. Start the optional service configuration with
+
+```sh
+docker compose -f compose.yaml -f compose.monitor.yaml up -d --build --wait
+```
+
+Use **Monitoring** to review status, acknowledge alerts, inspect trends or collect now. To disable the overlay, start again with only `compose.yaml`. Stored audits remain in the data volume.
+
+- Use a unique key of letters, numbers, underscores or hyphens. Set device to a stable identifier. For FortiGate add vdom if needed. Use logDevice if log devname or devid differs. Each key must remain bound to one device and VDOM.
+- Provide key.conf as a UTF-8 FortiGate, ASA or policy CSV export. Import PAN-OS XML interactively. Optionally provide key.csv as matching FortiGate evidence and key.log as a FortiGate log segment up to 32 MB. Use consistent files from one snapshot, publish atomically and remove stale optional files. If provided, localTime must be the device wall time for the snapshot, in YYYY-MM-DDTHH:mm format. A fixed manifest time must be updated for every new snapshot.
+- Add registrationId to a source to associate the resulting audits with an inventory entry. Set device to the registered name and vdom to the virtual instance name, leaving vdom empty on a physical device. The owner, name, scope and policy format must match. A failed import keeps the previous snapshot. Interactive PAN-OS XML import requires a browser. Only FortiGate sources support native log segments.
+- Setting remote to true reads a supported export from the administrator-configured HTTPS gateway. Registered sources require their own PL_DEVICE_PATHS entry. Unregistered sources use the fixed PL_FIREWALL_URL endpoint. Do not use an unrestricted proxy. No native device write API is used.
+- PL_COLLECTION_MINUTES defaults to 60 and accepts 5 to 10080. One worker runs at a time. A changed input, profile revision or UTC review day generates a new audit. Monitor volume growth and back up or remove reports according to your retention policy. No automatic deletion runs. Failed collection keeps the prior audit. A successful reread does not establish the age of the source.
+- Local alerts cover high findings, missing coverage, logging, expiry, collection errors, configuration changes and falling review ratios. Set expectLogs to true for a one-hour freshness check. Scheduled log reports retain aggregates only. The monitor shows the most recent 250 runs and alerts.
+- Outbound summaries require both PL_ALLOW_SCHEDULED_WEBHOOK=1 and sendSummary set to true for the source. Use an approved PL_WEBHOOK_URL HTTPS destination and configure PL_WEBHOOK_TOKEN if needed. The payload includes the source key, audit ID, time, counts and ratios. Delivery failures create a local alert. Email requires separate explicit activation. An upstream log receiver is required for syslog.
+
 ## Choose an installation
 
 | Use case | Installation | Default address |
@@ -16,7 +55,7 @@
 
 ### 1. Get the project
 
-Install [Docker Desktop](https://docs.docker.com/desktop/) in Linux container mode or [Docker Engine](https://docs.docker.com/engine/install/) with the [Compose plugin](https://docs.docker.com/compose/install/linux/). Start Docker. The first build downloads the base image and OpenSSL. Node.js and SQLite are included in the image.
+Install [Docker Desktop](https://docs.docker.com/desktop/) in Linux container mode or [Docker Engine](https://docs.docker.com/engine/install/) with the [Compose plugin](https://docs.docker.com/compose/install/linux/). Start Docker. The first build downloads Node.js, OpenSSL and the [standalone Codex service](CHAT.md) from the npm registry. The portal and Codex run in separate containers. Only the portal publishes a port or mounts the audit database.
 
 Use Git to clone the project into a directory named `PolicyLens`. The repository name on GitHub starts with a hyphen.
 
@@ -224,13 +263,13 @@ All connectors start offline. Only a portal administrator can invoke them. Confi
 | PL_WEBHOOK_URL | JSON summary POST with audit ID, format, rules, high, skipped and saved timestamp. |
 | PL_FIREWALL_URL | Read-only GET of a sanitized supported CSV, ASA, FortiGate or PAN-OS export up to 100 MB. Use a gateway if the device returns an API envelope. |
 
-Outbound summaries exclude raw configurations and rule text. Confirm the destination before sending. Delivery requires a manual action. Redirects are rejected. HTTP success confirms the response code only. Check the destination before retrying to avoid duplicate incidents. No active external system was used for the included mock tests. The application has no live firewall write transport.
+Outbound summaries exclude raw configurations and rule text. Confirm the destination before sending. Delivery requires a manual action unless you explicitly enable scheduled webhook summaries for a source. Redirects are rejected. HTTP success confirms the response code only. Check the destination before retrying to avoid duplicate incidents. No active external system was used for the included mock tests. The application has no live firewall write transport.
 
 ## Storage and backup
 
-Configuration parsing and analysis run in the browser. **Save audit** sends a client-generated report to the server. This includes rule data, source labels and warnings that may contain sensitive excerpts. These are user-supplied snapshots and do not provide tamper-proof evidence. Use sanitized inputs. The VM stores password hashes and reports in /var/lib/policylens/portal.sqlite. Use encrypted storage and restricted backups. Stop the service before copying the data directory and restart it after the copy. Deleting a report does not erase backups. Monitor free disk space.
+Interactive imports run in the browser. **Save audit** sends a client-generated report to the server. Optional scheduled collection parses approved snapshots in a server worker and saves reports automatically. Reports include rule data, source labels and warnings that may contain sensitive excerpts. These are user-supplied snapshots and do not provide tamper-proof evidence. Use sanitized inputs. The VM stores password hashes and reports in /var/lib/policylens/portal.sqlite. Use encrypted storage and restricted backups. Stop the service before copying the data directory and restart it after the copy. Deleting a report does not erase backups. Monitor free disk space.
 
-The portal does not perform active network scans or scheduled collection. It is intended for trusted internal use. Never serve the working directory directly with a generic file server. The built-in server serves only an allowlist of assets.
+The portal does not perform active network scans. Scheduled collection is off by default. The portal is intended for trusted internal use. Never serve the working directory directly with a generic file server. The built-in server serves only an allowlist of assets.
 
 ## Windows local preview
 
@@ -242,6 +281,10 @@ node server.cjs reset-user admin
 ```
 
 Save the password and reopen **Start-PolicyLens.cmd**.
+
+## Live traffic and daily reports
+
+Follow the [operations guide](OPERATIONS.md) to provision optional HTTPS relays, retention and report delivery. Keep credentials, raw logs, device snapshots and database backups outside the source directory. Default Compose starts with these feeds off.
 
 ## Verification
 

@@ -8,6 +8,11 @@ services:
     ports:
       - "${POLICYLENS_IP:-127.0.0.1}:${POLICYLENS_PORT:-8834}:8834"
     environment:
+      PL_CODEX_SOCKET: /run/policylens/chat.sock
+      PL_CHAT_OPENAI_KEY: "${PL_CHAT_OPENAI_KEY:-}"
+      PL_CHAT_OPENAI_MODEL: "${PL_CHAT_OPENAI_MODEL:-}"
+      PL_CHAT_ANTHROPIC_KEY: "${PL_CHAT_ANTHROPIC_KEY:-}"
+      PL_CHAT_ANTHROPIC_MODEL: "${PL_CHAT_ANTHROPIC_MODEL:-}"
       CERT_IP: "${POLICYLENS_IP:-127.0.0.1}"
       PL_SERVICENOW_URL: "${PL_SERVICENOW_URL:-}"
       PL_SERVICENOW_TOKEN: "${PL_SERVICENOW_TOKEN:-}"
@@ -16,13 +21,41 @@ services:
       PL_WEBHOOK_URL: "${PL_WEBHOOK_URL:-}"
       PL_WEBHOOK_TOKEN: "${PL_WEBHOOK_TOKEN:-}"
       PL_FIREWALL_URL: "${PL_FIREWALL_URL:-}"
+      PL_DEVICE_PATHS: "${PL_DEVICE_PATHS:-}"
       PL_FIREWALL_TOKEN: "${PL_FIREWALL_TOKEN:-}"
     volumes:
       - portal-data:/data
+      - chat-socket:/run/policylens:ro
+    depends_on:
+      codex:
+        condition: service_started
     read_only: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+  codex:
+    image: policylens-codex:local
+    build:
+      context: .
+      dockerfile: Dockerfile.codex
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    volumes:
+      - chat-socket:/run/policylens
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/policylens/chat.sock"]
+      interval: 15s
+      start_period: 8s
+      timeout: 3s
+      retries: 3
 volumes:
   portal-data:
+  chat-socket:

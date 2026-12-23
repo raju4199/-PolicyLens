@@ -26,6 +26,46 @@
 #deskError{color:#ab1c37}
 #desk .warn{color:#934710}
 #desk article{overflow-wrap:anywhere}
+#desk [hidden],dialog [hidden],#library [hidden]{display:none!important}
+#historyDevice,dialog select{max-width:100%;min-width:0}
+dialog .contextFields label{min-width:0}
+#formatHint,#platformInfo{background:#e9f5f3;color:#22564f;border-radius:8px;padding:12px 14px;font-size:13px}
+.deviceBar,.deviceActions,.deviceTabs{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.deviceBar{justify-content:space-between;margin:12px 0}
+#desk .deviceBar p{margin:4px 0}
+.deviceTabs{gap:4px;border-bottom:1px solid #d9e2ec;margin:14px 0 20px}
+.deviceTabs button{border-radius:0;border:0;border-bottom:3px solid transparent;color:#50617a}
+.deviceTabs [aria-pressed=true]{border-color:#08796f;color:#076860}
+#desk #deviceForm{background:white;padding:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#desk #deviceForm h2{margin-top:10px;padding-top:16px;border-top:1px solid #dfe6ee;font-size:15px}
+#desk #deviceForm h2:first-child{border:0;padding:0}
+#desk #deviceForm small{font-weight:400}
+#deviceForm input:disabled,#deviceForm select:disabled{background:#f3f6fa;color:#566477}
+#deviceForm .deviceActions{position:sticky;bottom:0;background:white;padding:12px 0;border-top:1px solid #dfe6ee}
+#desk #deviceBatch{width:auto}
+#devicePreview,#devicePaging,#deviceDetails:not(:empty){margin:18px 0}
+#deviceDetails:not(:empty),.emptyFleet{background:#f4f8fb;border:1px solid #dfe9ef;border-radius:10px;padding:20px}
+#deviceDetails .scroll,#devicePreview .scroll{background:white;margin:15px 0}
+.deviceStats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}
+.deviceStats div{display:grid;gap:3px;padding:14px 18px;border:1px solid #dce6ed;border-radius:10px}
+.deviceStats b{font-size:24px}
+#deviceList td:first-child{color:#182a43;font-weight:600}
+#deviceList td small{display:block;font-weight:400}
+#deviceList td button{margin:2px;padding:6px 10px;font-size:12px}
+#deviceList td:last-child{min-width:166px}
+.streamSplit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:14px}
+.streamSplit section{padding:16px;min-width:0}
+.liveBars{display:flex;align-items:end;gap:4px;height:140px;margin-top:22px;border-bottom:1px solid #d9e5ee}
+.liveBars button{flex:1;padding:0;background:#118779;border:0;border-radius:3px 3px 0 0;min-width:0}
+.liveBars button:hover{background:#2459b8}
+.rankBars button{display:grid;grid-template-columns:1fr 36% 15%;gap:8px;align-items:center;text-align:left;width:100%;border:0;font-weight:400;padding:6px 0}
+.rankBars span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rankBars progress{width:100%;accent-color:#138979}
+.rankBars b{text-align:right}
+#liveBody .filterline input{width:auto}
+#liveRows td:last-child{max-width:500px}
+@media(max-width:1120px){#desk #deviceForm{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){#desk #deviceForm{grid-template-columns:1fr}.deviceStats{grid-template-columns:1fr 1fr;gap:8px}.deviceStats div{padding:10px}.deviceActions button,#desk .deviceTabs button{font-size:13px}}
 @media(max-width:950px){
 .signed body{padding-left:0}
 .signed header{margin-left:0;position:static}

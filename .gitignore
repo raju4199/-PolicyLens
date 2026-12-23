@@ -25,3 +25,9 @@ node_modules/
 *.pem
 *.pfx
 private-backup/
+snapshots/
+sources.json
+telemetry.json
+*.cursor
+*.cursor.new
+PolicyLens-chat*.json

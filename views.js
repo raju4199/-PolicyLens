@@ -6,6 +6,7 @@ function openView(name){
     tab.setAttribute('aria-pressed',String(selected))
     $('#'+tab.dataset.view).hidden=!selected
   }
+  document.getElementById(name).onopen?.()
   $('#focused').hidden=name!=='explorer'||!focusRecords
 }
 for(const tab of tabs)tab.onclick=()=>openView(tab.dataset.view)
@@ -82,8 +83,9 @@ $('#flow').onsubmit=e=>{
   e.preventDefault()
   const out=$('#trace')
   try{
-    const hits=tracePolicy(report,Object.fromEntries(new FormData(e.target)))
+    const hits=tracePolicy(report,Object.fromEntries(new FormData(e.target)),true)
     out.innerHTML=hits.length?'<h2>'+hits[0].action+' by record '+hits[0].index+'</h2>'+table(['Evaluation','#','Rule','Action','Source','Destination','Service'],hits.map((r,i)=>[i?'Later match':'First match',r.index,r.name,r.action,r.source,r.destination,serviceText(r)])):'No explicit match. Check the device default action.'
+    if(report.warnings.length)out.insertAdjacentHTML('afterbegin','<p>Scoped IPv4 result. Excluded records are disabled, inactive or outside the specified interfaces. NAT and routing need separate verification.</p>')
   }catch(err){out.textContent=err.message}
 }
 function downloadCSV(content,name){
@@ -94,6 +96,21 @@ function downloadCSV(content,name){
   setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
 $('#csv').onclick=()=>downloadCSV(auditCSV(report),'firewall-review')
+$('#xlsx').onclick=()=>{
+  try{
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(xlsxReport(workbookSheets(report)))
+    a.download='firewall-review.xlsx';a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+  }catch(e){$('#status').textContent=e.message}
+}
+$('#excel').onclick=()=>{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob(workbookXML(report),{type:'application/vnd.ms-excel'}))
+  a.download='firewall-review.xml'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
 function clearChanges(){
   $('#changes').textContent=''
   $('#downloadChanges').hidden=true
@@ -108,9 +125,10 @@ $('#compare').onclick=async()=>{
     check(file.size<=MAX_CONFIG_BYTES,'Snapshot exceeds 100 MB.')
     const data=await file.text()
     if(current!==report||file!==$('#baseline').files[0])return
-    const prior=await analyzeInput(data,standardProfile())
+    const binding=current.coverage?.registration
+    const prior=await analyzeInput(data,standardProfile(),undefined,undefined,binding?fleet.context(binding):{vdom:current.coverage?.domain})
     if(current!==report||file!==$('#baseline').files[0])return
-    const changes=comparePolicies(prior,report)
+    const changes=comparePolicies(prior,report,true)
     const rows=[]
     for(const change of changes){
       const {type,before,after,fields}=change,r=after||before
@@ -118,8 +136,14 @@ $('#compare').onclick=async()=>{
         rows.push([type,r.policy,r.id,r.name,key,before?.[key],after?.[key]])
       }
     }
+    const partial=prior.warnings.length||report.warnings.length
     const headers=['Change','Policy','ID','Rule','Field','Earlier','Current']
-    $('#changes').innerHTML='<h2>'+changes.length+' changed records</h2>'+table(headers,rows)
+    $('#changes').innerHTML='<h2>'+changes.length+' changed records</h2>'+(partial?'<p>Partial comparison of shared modeled records only. Additions and removals are withheld.</p>':'')+table(headers,rows)
+    const objects=definitionChanges(prior,report)
+    if(objects.length){
+      $('#changes').insertAdjacentHTML('beforeend','<h2>Object, schedule and VIP differences</h2><div id="objectChanges"></div>')
+      reviewGrid($('#objectChanges'),['Change','Kind','Object','Earlier definition','Current definition'],objects,'object-differences')
+    }
     $('#downloadChanges').hidden=!rows.length
     $('#downloadChanges').onclick=()=>downloadCSV(toCSV([headers,...rows]),'policy-changes')
   }catch(err){$('#changes').textContent=err.message}
