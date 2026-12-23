@@ -53,3 +53,13 @@ article,.cards{break-inside:avoid}
 #catalogChoice,#manualControl{width:min(100%,48rem)}
 #benchmarkPanel summary{cursor:pointer;font-weight:600}
 #benchmarkPanel{overflow-wrap:anywhere}
+#quality{display:grid;grid-template-columns:repeat(4,1fr) auto;gap:12px 22px;align-items:center;padding:16px 20px;margin-top:14px}
+#quality b{display:block;font-size:16px}
+#quality progress{display:block;width:100%;height:7px;accent-color:#08796f;margin-top:4px}
+#quality p{grid-column:1/-1;font-size:13px}
+#checks td:nth-child(6),#checks td:nth-child(7){white-space:normal;min-width:210px;max-width:380px;overflow-wrap:anywhere}
+#checks h3{margin-top:20px}
+#supplement input{display:block;margin:6px 0}
+#supplement button{padding:6px 10px}
+@media(max-width:850px){#quality{grid-template-columns:1fr 1fr}}
+@media print{#inspectCoverage{display:none}}

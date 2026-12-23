@@ -1,9 +1,9 @@
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const {pathToFileURL}=require('node:url')
-const {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey}=Function(
+const {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey,forti,toCSV,parsePolicy,assess,firstMatchModel}=Function(
   ['engine.js','sets.js','device.js','fortigate.js','library.js','governance.js','review.js','audit.js'].map(f=>fs.readFileSync(f,'utf8')).join('\n')+
-  '\nreturn {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey}')()
+  '\nreturn {review,tracePolicy,comparePolicies,controlSummary,auditCSV,standardProfile,exceptionKey,forti,toCSV,parsePolicy,assess,firstMatchModel}')()
 const sample=fs.readFileSync('sample.csv','utf8')
 assert.deepEqual(review(sample).rules.map(r=>r.rank),[3,4,4,0,4,3,1,5,4])
 assert.equal(review(sample).rules[5].findings[0].title,'Duplicate match')
@@ -17,7 +17,7 @@ assert.deepEqual(asa.rules.map(r=>r.rank),[4,4,0])
 assert.equal(asa.warnings.length,1)
 const mixed=review('access-list LAN extended deny tcp any host 10.0.0.1 eq 443\naccess-list LAN extended permit tcp any any eq 443')
 assert.ok(mixed.rules[1].findings.some(f=>f.title==='Partial overlap'))
-const forti=review(`config firewall address
+const fortiReport=review(`config firewall address
     edit "Server"
         set subnet 10.0.0.2 255.255.255.255
     next
@@ -41,7 +41,146 @@ config firewall policy
         set service "ALL"
     next
 end`)
-assert.deepEqual(forti.rules.map(r=>r.rank),[4,0])
+assert.deepEqual(fortiReport.rules.map(r=>r.rank),[4,0])
+const fortiPolicy=(id,svc,dst='all')=>`edit ${id}
+set srcintf "wan"
+set dstintf "lan"
+set srcaddr "all"
+set dstaddr "${dst}"
+set action accept
+set service "${svc}"
+set schedule "always"
+set nat enable
+set ippool enable
+set poolname "out"
+set port-preserve disable
+set comments "first line
+set status disable
+last line"
+next`
+const exportText=`config firewall address
+edit "all"
+next
+edit "site"
+set type fqdn
+set fqdn "example.invalid"
+next
+end
+config firewall service custom
+edit "echo"
+set protocol ICMP
+set icmptype 8
+unset icmpcode
+next
+edit "icmp"
+set protocol ICMP
+unset icmptype
+next
+edit "ALL"
+set protocol IP
+next
+edit "signal"
+set sctp-portrange 80
+next
+end
+config firewall policy
+${fortiPolicy(1,'echo')}
+${fortiPolicy(2,'icmp')}
+${fortiPolicy(3,'echo')}
+${fortiPolicy(4,'signal')}
+${fortiPolicy(5,'HTTP')}
+${fortiPolicy(6,'ALL')}
+end`
+const imported=review(exportText)
+assert.equal(imported.rules.length,6)
+assert.equal(imported.rules[0].enabled,'yes')
+assert.equal(imported.rules[0].serviceLabel,'ICMP type 8')
+assert.equal(imported.rules[1].relation,'Partial same-action coverage')
+assert.equal(imported.rules[2].relation,'Duplicate')
+assert.equal(imported.rules[4].relation,'No overlap')
+assert.equal(imported.rules[5].rank,5)
+assert.throws(()=>tracePolicy(imported,{...{policy:'Default',source:'192.0.2.1',destination:'192.0.2.2'},protocol:'icmp'}),/ICMP type/)
+const limited=review(exportText.replace(/end$/,fortiPolicy(7,'HTTP','site')+'\nend'))
+assert.equal(limited.coverage.partial[0].id,'7')
+assert.match(limited.warnings[0],/FQDN/)
+assert.equal(limited.rules.length,6)
+assert.match(auditCSV(limited),/Not assessed.*FQDN/)
+const dynamic=exportText.replace(/end$/,fortiPolicy(7,'HTTP','site')+'\nend')
+const template=forti(dynamic,null,{})
+assert.deepEqual(forti('config system global\nset hostname "test"\nend\n'+dynamic,null,{}),template)
+const instant='2025-01-01T00:00:00Z'
+const evidence=toCSV(template.map(([kind,key,ref,...rest])=>[kind,key,ref,...(
+  kind==='dns'?['192.0.2.10 192.0.2.20','',instant]:key==='#1'?['0','30',instant]:rest)]))
+const withEvidence=assess(parsePolicy(dynamic,evidence),'2026-01-01',standardProfile())
+assert.equal(withEvidence.rules.length,7)
+assert.equal(withEvidence.rules.at(-1).destinations.length,2)
+assert.equal(withEvidence.rules[0].hits,0)
+assert.equal(withEvidence.rules[1].hits,undefined)
+assert.equal(controlSummary(withEvidence,90)[6].unavailable,true)
+assert.deepEqual(controlSummary(withEvidence,30)[6].records,[1])
+assert.equal(parsePolicy(dynamic).rules.length,6)
+assert.equal(parsePolicy(dynamic,evidence.replace('192.0.2.10 192.0.2.20','192.0.2.50')).rules.at(-1).destination,'192.0.2.50')
+assert.throws(()=>parsePolicy(dynamic,evidence.replace('example.invalid','other.invalid')),/Reference/)
+assert.throws(()=>parsePolicy(dynamic,evidence.replace(instant,'2024-01-01T00:00:00Z')),/observation time/)
+assert.throws(()=>parsePolicy(dynamic,evidence+'\n'+evidence.split('\n')[1]),/one row/)
+assert.throws(()=>parsePolicy(dynamic,evidence.replace('192.0.2.10','any')),/IPv4/)
+const enriched=`config system external-resource
+edit "list"
+set type address
+next
+end
+config firewall vip
+edit "edge"
+set extip 192.0.2.3
+set mappedip "10.0.0.3"
+next
+end
+config firewall schedule recurring
+edit "work"
+set day monday
+next
+end
+`+dynamic.replace('example.invalid','*.example.invalid').replace(/end$/,[
+  fortiPolicy(8,'HTTP','list').replace('"always"','"work"'),
+  fortiPolicy(9,'HTTP').replace('set dstaddr "all"','set internet-service enable\nset internet-service-name "cloud"').replace('set service "HTTP"',''),
+  fortiPolicy(10,'HTTP','edge'),fortiPolicy(11,'HTTP','edge'),'end'].join('\n'))
+const beforeContext=parsePolicy(enriched)
+const missing=beforeContext.coverage.pending
+assert.deepEqual(missing.map(x=>x[0]).sort(),['dns','feed','isdb','schedule'])
+assert.match(beforeContext.coverage.partial.at(-1).notes.join(' '),/Same configured conditions.*VIP edge/)
+const values={dns:'192.0.2.10',feed:'192.0.2.0/24 198.51.100.1',schedule:'active',isdb:'203.0.113.0/24|tcp/443 udp/53'}
+const contextCSV=toCSV([template[0],...missing.map(([kind,key,ref])=>[kind,key,ref,values[kind],'',instant])])
+const resolved=parsePolicy(enriched,contextCSV)
+assert.equal(resolved.coverage.pending.length,0)
+assert.equal(resolved.warnings.length,2)
+assert.equal(resolved.rules.find(r=>r.id==='8').destinations.length,2)
+assert.equal(resolved.rules.find(r=>r.id==='9').serviceSet.length,2)
+assert.equal(parsePolicy(enriched,contextCSV.replace('"active"','"inactive"')).rules.some(r=>r.id==='8'),false)
+assert.throws(()=>parsePolicy(enriched,contextCSV.replace('tcp/443','tcp/70000')),/Invalid port/)
+// Compare indexed coverage with an independent first-match enumeration.
+for(let seed=1;seed<=12;seed++){
+  let state=seed
+  const draw=n=>((state=Math.imul(1664525,state)+1013904223>>>0)>>>8)%n
+  const rules=Array.from({length:85},(_,index)=>{
+    const points=n=>Array.from(new Set(Array.from({length:1+draw(n)},()=>draw(n))),x=>[x,x])
+    return {index,enabled:draw(6)?'yes':'no',action:draw(2)?'Allow':'Deny',policy:'p'+draw(2),
+      from:'any',to:'any',sources:points(12),destinations:points(9),protocol:'tcp',ports:[80,80]}
+  })
+  const model=firstMatchModel(rules),first=new Map()
+  for(const r of rules){
+    if(r.enabled==='no')continue
+    const prior=new Set()
+    let full=true
+    for(const [src] of r.sources)for(const [dst] of r.destinations){
+      const key=[r.policy,src,dst].join('/')
+      if(first.has(key))prior.add(first.get(key))
+      else{full=false;first.set(key,r.index)}
+    }
+    const match=model(r)
+    assert.equal(match.full,full)
+    assert.deepEqual(match.blockers.map(x=>x.index),[...prior].sort((a,b)=>a-b))
+  }
+}
 const current=review(sample,'2026-01-01')
 const flow={policy:'Default',source:'10.30.0.8',destination:'10.20.2.4',protocol:'tcp',port:'3389'}
 assert.deepEqual(tracePolicy(current,flow).map(r=>r.index),[2,3,8,9])
@@ -149,7 +288,7 @@ async function browserTest(){
     assert.equal(await p.locator('.customSetting [data-field=title]').count(),2)
     await p.click('#commit')
     await p.click('#import')
-    await p.setInputFiles('dialog input','accuracy/segmentation.csv')
+    await p.setInputFiles('#ruleFile','accuracy/segmentation.csv')
     await p.click('#run')
     await p.click('[data-view=matrix]')
     assert.match(await p.innerText('[data-pair="0"]'),/Fail/)
@@ -163,6 +302,31 @@ async function browserTest(){
     const exportTest=p.waitForEvent('download')
     await p.click('#exportEvidence')
     assert.match(fs.readFileSync(await (await exportTest).path(),'utf8'),/Guest → Servers/)
+    await p.click('#import')
+    await p.fill('dialog textarea',dynamic)
+    await p.click('#supplement summary')
+    const templateDownload=p.waitForEvent('download')
+    await p.click('#evidenceTemplate')
+    assert.equal(fs.readFileSync(await (await templateDownload).path(),'utf8'),toCSV(template))
+    await p.setInputFiles('#evidenceFile',{name:'context.csv',mimeType:'text/csv',buffer:Buffer.from(evidence)})
+    await p.click('#run')
+    await p.waitForSelector('dialog',{state:'hidden'})
+    assert.match(await p.innerText('#quality'),/1 DNS entries/)
+    assert.equal(await p.evaluate(()=>report.rules.length),7)
+    await p.click('#import')
+    await p.fill('dialog textarea',enriched)
+    await p.click('#run')
+    await p.waitForSelector('dialog',{state:'hidden'})
+    await p.click('#inspectCoverage')
+    const request=p.waitForEvent('download')
+    await p.click('#pendingCSV')
+    assert.equal(fs.readFileSync(await (await request).path(),'utf8'),toCSV([template[0],...missing]))
+    await p.click('#import')
+    await p.fill('dialog textarea',enriched)
+    await p.setInputFiles('#evidenceFile',{name:'context.csv',mimeType:'text/csv',buffer:Buffer.from(contextCSV)})
+    await p.click('#run')
+    await p.waitForSelector('dialog',{state:'hidden'})
+    assert.equal(await p.evaluate(()=>report.warnings.length),2)
     assert.deepEqual(errors,[])
     console.log('Browser tests passed')
   }finally{await browser.close()}

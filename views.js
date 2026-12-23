@@ -45,7 +45,12 @@ function drill(check){
 function updateUsage(){
   const days=Number($('#days').value)
   const checks=controlSummary(report,days)
-  $('#checklist').innerHTML=checks.map(c=>'<button '+(c.records.length?'':'disabled')+'>'+esc(c.label)+'<b>'+c.records.length+'</b></button>').join('')
+  const active=report.rules.filter(r=>r.enabled==='yes')
+  const counters=active.filter(r=>typeof r.hits==='number')
+  const eligible=counters.filter(r=>r.days>=days).length
+  $('#usage p').textContent=counters.length?eligible+' of '+active.length+' enabled rules have at least '+days+' days of counters. Verify zero hits with the owner.':
+    'No hit counts or observation periods for enabled rules in this import. Usage is unknown. Supply FortiGate evidence or import a policy CSV with hits and days.'
+  $('#checklist').innerHTML=checks.map(c=>'<button '+(c.records.length?'':'disabled')+'>'+esc(c.label)+'<b>'+(c.unavailable?'N/A':c.records.length)+'</b></button>').join('')
   document.querySelectorAll('#checklist button').forEach((b,i)=>b.onclick=()=>drill(checks[i]))
   const rows=[]
   for(const r of report.rules){

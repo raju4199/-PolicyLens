@@ -13,12 +13,12 @@
 <div id="totals" class="cards"></div><div class="line"><h2>Saved reports</h2><input type="search" class="push" id="findAudit" placeholder="Filter by name or format" aria-label="Filter audits"></div><div id="history"></div></section>
 <p id="message" role="alert" hidden></p>
 <main><div id="storeBar" hidden><input id="auditName" maxlength="120" placeholder="Audit name" aria-label="Audit name"><button class="primary" id="saveAudit">Save audit</button> <span id="saveInfo"></span></div><div class="line"><div><h1>Firewall policy review</h1><p id="source"></p></div><button class="push" id="print">Print / PDF</button><button id="csv">Export CSV</button><button id="export">↓ &nbsp; Export JSON</button><button class="primary" id="import">↑ &nbsp; Import rules</button></div>
-<div class="line profile-line"><button id="manageRules">Rule management</button><span id="profileStatus"></span><button id="rerun" class="push">Reassess with active profile</button></div><div id="status" role="alert"></div><div class="cards" id="cards"></div>
+<div class="line profile-line"><button id="manageRules">Rule management</button><span id="profileStatus"></span><button id="rerun" class="push">Reassess with active profile</button></div><div id="status" role="alert"></div><section id="quality" aria-label="Review coverage"></section><div class="cards" id="cards"></div>
 <div class="tabs" aria-label="Analysis views">
 <button data-view="explorer">Rules</button><button data-view="device" id="deviceTab">Device checks</button><button data-view="controls">Audit checks</button><button data-view="cleanup">Cleanup</button><button data-view="matrix">Zone matrix</button><button data-view="evidence">Compliance</button><button data-view="usage">Rule usage</button><button data-view="traffic">Traffic test</button><button data-view="diff">Changes</button>
 </div>
 <section id="device" class="panel" hidden><h2 id="benchmark"></h2><p>Explicit settings only. These local criteria are separate from the rule profile. Results do not establish compliance or verify live behavior.</p><p id="deviceSummary"></p><button id="openChecklist">Review benchmark checklist</button><div id="deviceResults"></div></section>
-<section id="controls" class="panel" hidden><h2>Review queue</h2><p>Enabled rules only. Select a check to inspect the matching records. Counts can overlap.</p><div id="checklist"></div></section>
+<section id="controls" class="panel" hidden><h2>Review queue</h2><p>Enabled rules only. Select a check to inspect the matching records. Counts can overlap. N/A means the check is disabled or lacks eligible records.</p><div id="checklist"></div></section>
 <section id="cleanup" class="panel" hidden><div class="line"><h2>Cleanup candidates</h2><button class="push" id="exportCleanup">Export CSV</button></div>
 <p>Includes active findings for expired, disabled, fully covered and zero-hit rules. Confirm ownership, seasonal use, logging and inspection effects before editing a firewall.</p>
 <div class="line"><label>Minimum days for zero hits <select id="cleanupDays"><option>30</option><option selected>90</option><option>180</option><option>365</option></select></label><button id="cleanupDrill">Inspect candidates</button></div><div id="cleanupRows"></div></section>
@@ -66,7 +66,7 @@
 <label>Policy<select name="policy" id="policy"></select></label>
 <label>Source IPv4<input name="source" required placeholder="10.30.0.8"></label>
 <label>Destination IPv4<input name="destination" required placeholder="10.20.2.4"></label>
-<label>Protocol<select name="protocol"><option>tcp</option><option>udp</option><option>icmp</option></select></label>
+<label>Protocol<select name="protocol"><option>tcp</option><option>udp</option><option>icmp</option><option>sctp</option></select></label>
 <label>Destination port<input name="port" placeholder="3389"></label>
 <label>From zone<input name="from" placeholder="If scoped"></label><label>To zone<input name="to" placeholder="If scoped"></label>
 <button class="primary">Check traffic</button></form><div id="trace" role="status"></div></section>
@@ -79,5 +79,11 @@
 <details id="notes"><summary>Configuration checks and coverage</summary><div id="checks"></div></details>
 <div id="paper"></div><footer>First-match IPv4 analysis in file order. Severity reflects review priorities. Clear means no active, unexcepted finding. Verify profile coverage. <a href="README.md">Supported formats and limits</a></footer></main>
 <dialog><div class="line"><h2>Import firewall rules</h2><button class="push" id="cancel">Close</button></div><p>Choose a sanitized firewall export or paste your rules below.</p>
-<a href="sample.csv" download>Download sample CSV</a><p><input type="file" aria-label="Choose rule file"></p><textarea rows="7" placeholder="Or paste rules here…" aria-label="Paste rules"></textarea><p id="error" role="alert"></p><div class="tools"><button id="sample">Load sample</button><button class="primary push" id="run">Analyze rules</button></div></dialog>
+<a href="sample.csv" download>Download sample CSV</a><p><input type="file" id="ruleFile" aria-label="Choose rule file"></p><textarea rows="7" placeholder="Or paste rules here…" aria-label="Paste rules"></textarea><details id="supplement"><summary>FortiGate evidence (optional)</summary>
+<p>Choose the configuration above first. Download its template and fill only rows you can verify for the same device and VDOM.</p>
+<button id="evidenceTemplate">Download evidence template</button>
+<p>Use only complete snapshots from this firewall. Set observed_utc to the same time on every completed row, for example 2026-01-01T12:00:00Z.</p>
+<p>In value, enter DNS cache IPv4 addresses or feed ranges separated by spaces. For schedules use active or inactive. For ISDB use ranges and common services, for example 192.0.2.0/24|tcp/443 udp/53. For usage enter hits and fill days. Leave unverified rows empty.</p>
+<label>Completed CSV <input type="file" id="evidenceFile" accept=".csv"></label>
+<button id="clearEvidence">Remove CSV</button></details><p id="error" role="alert"></p><div class="tools"><button id="sample">Load sample</button><button class="primary push" id="run">Analyze rules</button></div></dialog>
 <script src="engine.js"></script><script src="sets.js"></script><script src="device.js"></script><script src="fortigate.js"></script><script src="library.js"></script><script src="governance.js"></script><script src="review.js"></script><script src="audit.js"></script><script src="app.js"></script><script src="profiles.js"></script><script src="public-catalog.js"></script><script src="views.js"></script><script src="workflows.js"></script><script src="workspace.js"></script><script src="portal.js"></script></body></html>

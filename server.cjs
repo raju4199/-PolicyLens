@@ -36,7 +36,7 @@ function validReport(r){
   return r&&['CSV','Cisco ASA','PAN-OS','FortiGate'].includes(r.format)&&Array.isArray(r.rules)&&r.rules.length>0&&r.rules.length<=100000&&
     Array.isArray(r.warnings)&&Array.isArray(r.openPolicies)&&r.total===r.rules.length+r.warnings.length&&
     typeof r.reviewDate==='string'&&/^\d{4}-\d\d-\d\d$/.test(r.reviewDate)&&r.rules.every(x=>x&&Number.isInteger(x.index)&&rank(x.rank)&&
-      ['Allow','Deny'].includes(x.action)&&['any','tcp','udp','icmp'].includes(x.protocol)&&typeof x.port==='string'&&/^(any|\d+(-\d+)?)$/.test(x.port)&&
+      ['Allow','Deny'].includes(x.action)&&['any','tcp','udp','icmp','sctp'].includes(x.protocol)&&typeof x.port==='string'&&/^(any|\d+(-\d+)?)$/.test(x.port)&&
       ['yes','no'].includes(x.enabled)&&['yes','no','unknown'].includes(x.logging)&&Array.isArray(x.findings)&&x.findings.every(f=>f&&rank(f.rank)))
 }
 async function serve(req,res){

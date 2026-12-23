@@ -26,7 +26,7 @@ function subnet(ip,mask){
   check(Number.isInteger(bits),'Invalid mask')
   return ip+'/'+bits
 }
-function csvRows(s){
+function csvRows(s,columns){
   const rows=[]
   let row=[],v='',quoted=false,closed=false
   for(let i=0;i<=s.length;i++){
@@ -44,8 +44,11 @@ function csvRows(s){
   check(!quoted,'Unclosed CSV field')
   const header=rows.shift()?.map(k=>k.toLowerCase())||[]
   const fields='source destination protocol port action id name enabled logging policy from to hits days owner expires'.split(' ')
-  check(fields.slice(0,5).every(k=>header.includes(k)),'CSV needs source, destination, protocol, port and action')
-  check(new Set(header).size===header.length&&header.every(k=>fields.includes(k)),'Unexpected or repeated CSV column. Use the template.')
+  if(columns)check(header.join(',')===columns.join(',')&&header.length===columns.length,'Use the exported evidence CSV columns in their original order.')
+  else{
+    check(fields.slice(0,5).every(k=>header.includes(k)),'CSV needs source, destination, protocol, port and action')
+    check(new Set(header).size===header.length&&header.every(k=>fields.includes(k)),'Unexpected or repeated CSV column. Use the template.')
+  }
   return rows.map((values,i)=>{
     check(values.length===header.length,'Wrong field count in record '+(i+1))
     return Object.fromEntries(header.map((k,j)=>[k,values[j]]))
@@ -97,7 +100,7 @@ function pan(s,add){
   })
   return xml
 }
-function parsePolicy(input){
+function parsePolicy(input,evidence){
   const s=input.replace(/\r\n?/g,'\n').replace(/^\uFEFF/,''),rules=[],warnings=[],coverage={outside:[],skipped:[]}
   let total=0,format,xml
   function add(label,read,location){
@@ -119,10 +122,10 @@ function parsePolicy(input){
       r.src=r.sources?.[0]||network(r.source);r.dst=r.destinations?.[0]||network(r.destination)
       r.protocol=r.protocol?.toLowerCase()
       if(r.protocol==='ip')r.protocol='any'
-      check(['tcp','udp','icmp','any'].includes(r.protocol),'Invalid protocol')
+      check(['tcp','udp','icmp','sctp','any'].includes(r.protocol),'Invalid protocol')
       r.port=String(r.port).toLowerCase()
       const [a,b=a]=r.port.split('-').map(Number)
-      check(r.port==='any'||(['tcp','udp'].includes(r.protocol)&&/^\d+(-\d+)?$/.test(r.port)&&a>=1&&a<=b&&b<=65535),'Invalid destination port or range')
+      check(r.port==='any'||(['tcp','udp','sctp'].includes(r.protocol)&&/^\d+(-\d+)?$/.test(r.port)&&a>=1&&a<=b&&b<=65535),'Invalid destination port or range')
       r.ports=r.port==='any'?[1,65535]:[a,b]
       const action=r.action?.toLowerCase()
       check(['permit','accept','allow','deny','drop','block'].includes(action),'Invalid action')
@@ -137,7 +140,7 @@ function parsePolicy(input){
     }
   }
   if(s.trimStart().startsWith('<')){format='PAN-OS';xml=pan(s.trim(),add)}
-  else if(/^\s*config firewall policy\b/m.test(s)){format='FortiGate';forti(s,add,coverage)}
+  else if(/^\s*config firewall policy\b/m.test(s)){format='FortiGate';forti(s,add,coverage,evidence)}
   else if(/^\s*access-list\s/m.test(s)){
     format='Cisco ASA'
     for(const [i,line] of s.split('\n').entries()){
@@ -147,6 +150,7 @@ function parsePolicy(input){
       else coverage.outside.push(i+1)
     }
   }else {format='CSV';for(const r of csvRows(s))add(r.id,()=>r)}
+  check(evidence==null||format==='FortiGate','Supplemental evidence requires a FortiGate export.')
   check(rules.length,warnings[0]||'No rules found')
   return {format,total,rules,warnings,coverage,device:format==='CSV'?undefined:deviceBaseline(s,format,xml)}
 }

@@ -23,7 +23,7 @@ function addressesText(ranges){
 }
 function serviceParts(r){return r.serviceSet||[{protocol:r.protocol,ports:r.ports}]}
 function serviceText(r){
-  return serviceParts(r).map(s=>s.protocol.toUpperCase()+(s.protocol==='any'||s.protocol==='icmp'?'':' / '+(s.ports[0]===1&&s.ports[1]===65535?'any':rangeText(s.ports)))).join(', ')
+  return serviceParts(r).map(s=>s.protocol==='icmp'&&s.type!=null?'ICMP type '+s.type:s.protocol.toUpperCase()+(s.protocol==='any'||s.protocol==='icmp'?'':' / '+(s.ports[0]===1&&s.ports[1]===65535?'any':rangeText(s.ports)))).join(', ')
 }
 function fullAddress(sets){return sets.length===1&&sets[0][0]===0&&sets[0][1]===4294967295}
 function ruleParts(r){
@@ -101,15 +101,17 @@ function firstMatchModel(rules,matrix=[]){
   for(const r of rules)for(const z of [r.from,r.to])if(z!=='any'&&!zones.has(z))zones.set(z,zones.size+1)
   for(const edge of matrix)for(const z of [edge.from,edge.to])if(!zones.has(z))zones.set(z,zones.size+1)
   const zone=z=>z==='any'?[0,zones.size]:[zones.get(z),zones.get(z)]
-  const proto={tcp:[1,1],udp:[2,2],icmp:[3,3],any:[1,4]}
+  // Reserve one coordinate per ICMP type and one for other IP protocols.
+  const proto={tcp:[1,1],udp:[2,2],sctp:[3,3],icmp:[4,259],any:[1,260]}
+  const protocolRange=s=>s.protocol==='icmp'&&s.type!=null?[4+s.type,4+s.type]:proto[s.protocol]
   const history=new Map()
   const entries=new Map()
-  let work=0,stored=0
+  let stored=0
   for(const r of rules){
     if(r.enabled!=='yes')continue
     const {sources,destinations,services}=ruleParts(r)
     const envelope=xs=>xs.reduce(([a,b],[c,d])=>[Math.min(a,c),Math.max(b,d)])
-    const bounds=[envelope(sources),envelope(destinations),envelope(services.map(s=>s.ports)),envelope(services.map(s=>proto[s.protocol])),zone(r.from),zone(r.to)]
+    const bounds=[envelope(sources),envelope(destinations),envelope(services.map(s=>s.ports)),envelope(services.map(protocolRange)),zone(r.from),zone(r.to)]
     const entry={rule:r,bounds,active:false}
     entries.set(r,entry)
     if(!history.has(r.policy))history.set(r.policy,{list:[],disjoint:true})
@@ -120,32 +122,55 @@ function firstMatchModel(rules,matrix=[]){
     const {sources,destinations,services}=ruleParts(r)
     const boxes=[]
     for(const a of sources)for(const b of destinations)for(const s of services)
-      boxes.push([a,b,s.ports,proto[s.protocol],zone(r.from),zone(r.to)])
+      boxes.push([a,b,s.ports,protocolRange(s),zone(r.from),zone(r.to)])
     const entry=entries.get(r),group=history.get(r.policy)
     const blockers=[],earlier=[]
     if(group.tree){
       nearby(group.tree,entry.bounds,earlier)
       earlier.sort((a,b)=>a.rule.index-b.rule.index)
     }else for(const e of group.list)if(e.active)earlier.push(e)
-    let remaining=boxes,duplicate=false,generalized=false
+    let remaining=boxes,scratch=[],duplicate=false,generalized=false
     // A broad fallback over disjoint regions needs no fragmented residual
     // when the zone evaluator will not consume it.
     const countOnly=group.disjoint&&earlier.length>128&&boxes.length===1&&(!matrix.length||r.action==='Deny')
     let uncovered=countOnly?volume(boxes[0]):0n
     for(const prior of earlier){
       let contributed=false
-      for(const cut of prior.boxes){
+      if(!countOnly&&prior.boxes.length>16){
+        // Query each residual against only the intersecting pieces of a large group.
+        prior.tree??=spatialIndex(prior.boxes.map(bounds=>({bounds,active:true})))
+        scratch.length=0
+        const cuts=[]
+        for(const box of remaining){
+          cuts.length=0
+          nearby(prior.tree,box,cuts)
+          if(!cuts.length){scratch.push(box);continue}
+          contributed=true
+          let pieces=[box]
+          for(const cut of cuts){
+            const next=[]
+            for(const piece of pieces)subtractBox(piece,cut.bounds,next)
+            pieces=next
+            if(!pieces.length)break
+          }
+          for(const piece of pieces)scratch.push(piece)
+        }
+        const previous=remaining
+        remaining=scratch
+        scratch=previous===boxes?[]:previous
+      }else for(const cut of prior.boxes){
         if(countOnly){
           const size=volume(boxes[0],cut)
           if(size){uncovered-=size;contributed=true}
           if(!uncovered){remaining=[];break}
           continue
         }
-        work+=remaining.length
-        check(work<=30000000&&remaining.length<=16000,'Exact comparison limit exceeded. Export a smaller complete policy.')
-        const next=[]
-        for(const box of remaining)if(subtractBox(box,cut,next))contributed=true
-        remaining=next
+        // Reuse the two residual buffers. Keep the original boxes intact for later rules.
+        scratch.length=0
+        for(const box of remaining)if(subtractBox(box,cut,scratch))contributed=true
+        const previous=remaining
+        remaining=scratch
+        scratch=previous===boxes?[]:previous
         if(!remaining.length)break
       }
       if(contributed){

@@ -53,7 +53,7 @@ function validateProfile(p){
       continue
     }
     need(typeof c.id==='string'&&/^C-[a-z0-9-]{1,50}$/i.test(c.id)&&validText(c.detail,500),'Provide a valid custom check and recommendation.')
-    need(['Allow','Deny','*'].includes(c.action)&&['tcp','udp','icmp','*'].includes(c.protocol),'Invalid protocol or action.')
+    need(['Allow','Deny','*'].includes(c.action)&&['tcp','udp','icmp','sctp','*'].includes(c.protocol),'Invalid protocol or action.')
     for(const k of ['source','destination','from','to','policy','ports'])need(validText(c[k]),'Provide '+k+' or use *.')
     for(const k of ['source','destination'])if(!['*','any'].includes(c[k])){
       need(/^[0-9./]+$/.test(c[k]),'Enter an IPv4 address, CIDR, any or *.')

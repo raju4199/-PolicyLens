@@ -8,6 +8,25 @@ Select a row to read the evidence and recommendations. Search by name, address, 
 
 Standalone processing runs locally. Use sanitized policy sections without credentials. Reports include addresses and policy names. Treat them as sensitive. The app makes no device changes.
 
+## Review coverage and optional FortiGate evidence
+
+The coverage panel shows the fraction of policies modeled and the availability of logging, owner and counter data among modeled enabled rules. Review exclusions before drawing conclusions. The audit CSV includes excluded records with their first diagnostic. A zero count applies only to the modeled scope. N/A indicates missing eligible data or a disabled check.
+
+1. Choose one FortiGate configuration. Open **FortiGate evidence** and select **Download evidence template**. Keep this local CSV private. It contains object names and policy references.
+2. Keep the generated kind, key and reference unchanged. Use evidence from the same device, VDOM and snapshot. Confirm policy identity yourself, especially where the export lacks UUIDs. Delete irrelevant rows or leave their last three columns empty.
+3. For each verified static DNS name enter the full set of observed IPv4 addresses in value, separated by spaces. Leave days empty. Do not use partial DNS answers. For wildcard objects supply the complete firewall cache for that object at the observation time. An ordinary DNS lookup cannot replace this cache.
+4. For each measured policy enter the nonnegative hit count in value and the positive number of observation days in days. Leave unmeasured counters empty. Enter the same observation time in observed_utc for all populated rows, for example 2026-01-01T12:00:00Z.
+5. Attach the completed CSV and analyze. Inspect coverage and record evidence. DNS results describe that snapshot only. The tool performs no live DNS queries. Unresolved conditions remain excluded. Generate a fresh template for each new configuration.
+
+### Resolve missing context
+
+Expand **Configuration checks and coverage** in a fresh report. **Download missing evidence CSV** lists the unresolved references used by policies, without optional hit counters. Use the same column layout and timestamp as the full template. Include any earlier completed rows from the same snapshot when reimporting. Do not combine different observation times.
+
+- For schedule rows, enter active or inactive as observed on the firewall at the snapshot time. Inactive policies stay outside traffic comparison.
+- For an address feed, enter its complete IPv4 set as space-separated hosts, CIDRs or ranges.
+- For ISDB rows, enter the full IPv4 set followed by a vertical bar and services common to every address, for example `192.0.2.0/24|tcp/443 udp/53`. Leave the row empty if address ranges have different services. No automatic FortiGuard lookup runs.
+- VIP mappings and port translations appear as configured observations. Destination NAT and actual forwarding require separate verification. Identical configured conditions are review candidates only.
+
 ## Rule management
 
 ### Portal workspace
@@ -56,7 +75,7 @@ Clone Standard, name it Lab, add 443 to the sensitive TCP ports and mark PL-005 
 Use up to 100 MB and 100,000 records in evaluation order. Large, heavily overlapping policies can still hit exact-comparison safety limits. Saved audit JSON is limited to 256 MB. The analyzer detects the format automatically.
 
 - **CSV** follows [sample.csv](sample.csv). Required columns are source, destination, protocol, port and action. Optional columns are id, name, policy, from, to, enabled, logging, hits, days, owner and expires. Use one IPv4 address, an inclusive IPv4 range such as 192.0.2.1-192.0.2.15, an aligned CIDR network or any per address. Destination port accepts any or a TCP/UDP number or inclusive range such as 8000-8080. Protocol accepts tcp, udp, icmp or any. Action accepts allow or deny. Use yes or no for enabled and logging. Omitted enabled defaults to yes. Omitted logging is unknown. Use policy for independent lists, and from and to for zone names (default any).
-- **FortiGate** accepts one VDOM with a single config firewall policy section. Include address, addrgrp, service custom and service group definitions. Supported cases include subnets, IPv4 ranges, nested address and service groups, address exclusions, policy address negation, custom TCP/UDP destination ranges, and multiple members. One incoming and one outgoing interface and the always schedule are required. Built-ins include ALL, HTTP, HTTPS, SSH, FTP, SMTP, TELNET, RDP and DNS. Verify device-specific service definitions. Unsupported match qualifiers, unresolved references, cycles, FQDNs and dynamic objects cannot be safely expanded. Affected policies are skipped with diagnostics. The analyzer limits each policy to 4,096 normalized regions and rejects comparisons exceeding its work budget.
+- **FortiGate** accepts one VDOM with a single config firewall policy section. Include address, addrgrp, service custom and service group definitions. Supported cases include subnets, IPv4 ranges, nested address and service groups, address exclusions, policy address negation, custom TCP/UDP/SCTP destination ranges, ICMP with optional type and no code, and multiple members. One incoming and one outgoing interface and the always schedule are required. Built-ins include ALL, HTTP, HTTPS, SSH, FTP, SMTP, TELNET, RDP and DNS. Verify device-specific service definitions. Unsupported match qualifiers, unresolved references, cycles, FQDNs and dynamic objects cannot be safely expanded. Affected policies are skipped with diagnostics. The analyzer allows up to 500,000 normalized regions per policy and stores up to 500,000 active regions per review. NAT pool and port settings are accepted for pre-translation policy matching. VIPs, external feeds and Internet Service Database entries require separate context. Expand Configuration checks and coverage to see excluded policies grouped by the first unresolved condition. Exact comparisons have no fixed work or fragment limit. Complex overlaps can take longer and use more memory.
 - **Cisco ASA** accepts access-list NAME extended permit/deny lines with ip, tcp, udp or icmp, IPv4 host, network with subnet mask, any or any4 and optional destination eq or range. Separate ACL names are independent. Input order controls evaluation even if line numbers are present. Object groups, source ports and time ranges are unsupported. Only access-list lines are considered.
 - **Palo Alto PAN-OS** accepts one security rules section or a rules XML root with entry elements. Use single from, to, source, destination, application and service members. Application must be any. Services supported are any, service-http and service-https using standard ports. Use literal IPv4 addresses or any. Named objects, application-default, specific applications and multiple rulebases are unsupported.
 

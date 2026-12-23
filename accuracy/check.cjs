@@ -9,7 +9,7 @@ async function test(){
     await page.goto(pathToFileURL(path.resolve(__dirname,'../index.html')).href)
     for(const file of ['../sample.csv','clean.csv','incomplete.csv','cisco-asa.txt','fortigate.txt','pan-os.xml','combined.csv','nested-fortigate.txt']){
       await page.click('#import')
-      await page.setInputFiles('dialog input',path.resolve(__dirname,file))
+      await page.setInputFiles('#ruleFile',path.resolve(__dirname,file))
       await page.click('#run')
       await page.waitForSelector('dialog',{state:'hidden',timeout:3000})
       const data=await page.evaluate(()=>({label:report.source,skipped:report.warnings.length,ranks:report.rules.map(r=>r.rank),titles:report.rules.map(r=>r.findings.map(f=>f.title))}))
@@ -114,7 +114,7 @@ async function test(){
     assert.match(await page.innerText('#packName'),/Audit and Accountability/)
     for(const [filename,count] of [['cisco-asa.txt',4],['pan-os.xml',3],['clean.csv',0]]){
       await page.click('#import')
-      await page.setInputFiles('dialog input',path.resolve(__dirname,filename))
+      await page.setInputFiles('#ruleFile',path.resolve(__dirname,filename))
       await page.click('#run')
       await page.click('[data-view="evidence"]')
       if(count){

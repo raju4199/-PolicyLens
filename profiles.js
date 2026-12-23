@@ -167,7 +167,7 @@ function editProfiles(exception,section){
       const row=document.createElement('article')
       row.className='customSetting'
       row.append(field(c,'enabled','Enabled','checkbox'),field(c,'title','Finding'),severity(c),
-        choice(c,'action','Action',['Allow','Deny','*']),choice(c,'protocol','Protocol',['tcp','udp','icmp','*']),
+        choice(c,'action','Action',['Allow','Deny','*']),choice(c,'protocol','Protocol',['tcp','udp','icmp','sctp','*']),
         ...['source','destination','ports','policy','from','to','detail'].map(k=>field(c,k,k==='detail'?'Recommendation':k[0].toUpperCase()+k.slice(1))),
         button('Remove check',()=>{
           p.custom.splice(i,1);p.exceptions=p.exceptions.filter(e=>e.id!==c.id);draw();$('#customList').open=true

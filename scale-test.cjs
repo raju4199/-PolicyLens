@@ -1,6 +1,25 @@
 'use strict'
 const fs=require('node:fs'),assert=require('node:assert/strict')
-const {review}=Function(['engine','sets','device','fortigate','library','governance','review'].map(f=>fs.readFileSync(f+'.js','utf8')).join('\n')+'\nreturn {review}')()
+const {review,firstMatchModel}=Function(['engine','sets','device','fortigate','library','governance','review'].map(f=>fs.readFileSync(f+'.js','utf8')).join('\n')+'\nreturn {review,firstMatchModel}')()
+function checkLargeComparisons(){
+  const base={enabled:'yes',policy:'main',from:'any',to:'any',protocol:'tcp',ports:[443,443],action:'Allow',dst:[0,100]}
+  const points=offset=>Array.from({length:4096},(_,i)=>[3*i+offset,3*i+offset])
+  const target={...base,sources:points(0),action:'Deny'}
+  // Two interleaved groups require over 30 million pair checks before the exact cover.
+  const rules=[1,2,0].map((offset,index)=>({...base,index,sources:points(offset)}))
+  const evaluate=firstMatchModel([...rules,target])
+  rules.forEach(evaluate)
+  const result=evaluate(target)
+  assert.equal(result.relation,'Shadowed')
+  assert.deepEqual(result.blockers.map(b=>b.index),[2])
+  // Each destination cut adds a fragment for every source.
+  const cuts={...base,src:[0,20000],destinations:[[1,1],[3,3],[5,5],[7,7],[9,9]]}
+  const split=firstMatchModel([cuts,target])
+  split(cuts)
+  const partial=split(target)
+  assert.equal(partial.remaining.length,4096*6)
+  assert.equal(partial.blockers.length,1)
+}
 function fixture(count){
   const rows=['id,name,source,destination,protocol,port,action,logging']
   for(let i=0;i<count-1;i++){
@@ -12,6 +31,7 @@ function fixture(count){
 }
 module.exports=fixture
 if(require.main===module){
+  checkLargeComparisons()
   const data=fixture(100000)
   const before=performance.now()
   const report=review(data)
